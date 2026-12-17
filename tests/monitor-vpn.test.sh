@@ -1,0 +1,191 @@
+#!/bin/sh
+# Drives monitor-vpn.sh through one pass at a time with stub ifconfig, pkill
+# and sleep first on PATH. The pkill stub only records its arguments; the
+# sleep stub ends the monitor after its first pass.
+# Run: sh tests/monitor-vpn.test.sh   (exits non-zero on any failure)
+set -u
+
+script=${MONITOR_SCRIPT:-$(dirname "$0")/../monitor-vpn.sh}
+[ -f "$script" ] || { echo "monitor script not found: $script" >&2; exit 1; }
+
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work"; exit 1' INT TERM
+mkdir "$work/bin"
+
+cat > "$work/bin/ifconfig" <<STUB
+#!/bin/sh
+echo called >> "$work/ifconfig.calls"
+[ -f "$work/listing" ] && cat "$work/listing"
+exit "\$(cat "$work/ifconfig.status" 2>/dev/null || echo 0)"
+STUB
+cat > "$work/bin/pkill" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/pkill.calls"
+STUB
+cat > "$work/bin/sleep" <<STUB
+#!/bin/sh
+echo called >> "$work/sleep.calls"
+kill "\$PPID"
+STUB
+chmod +x "$work/bin/ifconfig" "$work/bin/pkill" "$work/bin/sleep"
+PATH="$work/bin:$PATH"
+export PATH
+
+reset_records() {
+    rm -f "$work/ifconfig.calls" "$work/pkill.calls" "$work/sleep.calls" \
+        "$work/listing" "$work/ifconfig.status" "$work/stderr" "$work/status"
+}
+
+# Preflight: the sh in use must run the stubs, not built-in applets, before
+# anything could reach a real pkill.
+reset_records
+{ survived=$(sh -c 'ifconfig >/dev/null; pkill probe; sleep 0; echo survived'); } 2>/dev/null
+if [ ! -f "$work/ifconfig.calls" ] || [ "$(cat "$work/pkill.calls" 2>/dev/null)" != "probe" ] \
+    || [ ! -f "$work/sleep.calls" ] || [ -n "$survived" ]; then
+    echo "preflight: sh does not run the PATH stubs for ifconfig/pkill/sleep; refusing to run" >&2
+    exit 1
+fi
+
+VPN_PSK="sentinel-psk-3f9a"
+VPN_PASSWORD="sentinel-password-7c21"
+VPN_USERNAME="sentinel-username-b40e"
+export VPN_PSK VPN_PASSWORD VPN_USERNAME
+
+failures=0
+fail() {
+    echo "FAIL: $current_case: $*"
+    failures=$((failures + 1))
+}
+
+# run_monitor <case name> unset | set <value>
+run_monitor() {
+    current_case=$1
+    if [ "$2" = unset ]; then
+        (unset VPN_LOCAL_GATEWAY; sh "$script" start 2> "$work/stderr")
+    else
+        VPN_LOCAL_GATEWAY=$3 sh "$script" start 2> "$work/stderr"
+    fi
+    echo "$?" > "$work/status"
+}
+
+listing() {
+    printf '%s\n' "$@" > "$work/listing"
+}
+
+expect_no_pkill() {
+    [ -f "$work/pkill.calls" ] && fail "pkill called: $(cat "$work/pkill.calls")"
+    return 0
+}
+
+expect_pkill_xl2tpd() {
+    [ "$(cat "$work/pkill.calls" 2>/dev/null)" = xl2tpd ] \
+        || fail "expected exactly 'pkill xl2tpd', got '$(cat "$work/pkill.calls" 2>/dev/null)'"
+}
+
+# Gateway is up: pkill not called.
+up() {
+    reset_records
+    listing "$@"
+    run_monitor "up: $1" set 192.168.42.1
+    [ -f "$work/ifconfig.calls" ] || fail "ifconfig not called"
+    expect_no_pkill
+}
+
+# Gateway is down: pkill xl2tpd.
+down() {
+    name=$1
+    shift
+    reset_records
+    [ "$#" -gt 0 ] && listing "$@"
+    run_monitor "down: $name" set 192.168.42.1
+    expect_pkill_xl2tpd
+}
+
+# Unset or blank: silent exit 0, nothing called.
+silent() {
+    reset_records
+    if [ "$1" = unset ]; then
+        run_monitor "silent: unset" unset
+    else
+        run_monitor "silent: '$2'" set "$2"
+    fi
+    [ "$(cat "$work/status")" = 0 ] || fail "exit status $(cat "$work/status"), want 0"
+    [ -s "$work/stderr" ] && fail "stderr not empty: $(cat "$work/stderr")"
+    [ -f "$work/ifconfig.calls" ] && fail "ifconfig called"
+    expect_no_pkill
+}
+
+# Malformed value: one stderr line naming the variable, non-zero exit,
+# nothing called, no other variable printed.
+malformed() {
+    reset_records
+    run_monitor "malformed: $1" set "$2"
+    [ "$(cat "$work/status")" != 0 ] || fail "exit status 0, want non-zero"
+    grep -q VPN_LOCAL_GATEWAY "$work/stderr" || fail "stderr does not name VPN_LOCAL_GATEWAY: $(cat "$work/stderr")"
+    [ "$(wc -l < "$work/stderr" | tr -d ' ')" = 1 ] || fail "stderr is not one line: $(cat "$work/stderr")"
+    for sentinel in "$VPN_PSK" "$VPN_PASSWORD" "$VPN_USERNAME"; do
+        grep -qF "$sentinel" "$work/stderr" && fail "stderr leaks $sentinel"
+    done
+    [ -f "$work/ifconfig.calls" ] && fail "ifconfig called"
+    expect_no_pkill
+}
+
+# 1. exact gateway address present
+up "          inet addr:192.168.42.1  P-t-P:10.0.0.1  Mask:255.255.255.255"
+up "          inet addr:10.0.0.1  P-t-P:192.168.42.1  Mask:255.255.255.255"
+up "          inet addr:192.168.42.10  P-t-P:192.168.42.1  Mask:255.255.255.255"
+up "ppp0      Link encap:Point-to-Point Protocol" \
+   "          inet addr:192.168.42.1  P-t-P:10.0.0.1  Mask:255.255.255.255" \
+   "          UP POINTOPOINT RUNNING NOARP MULTICAST  MTU:1400  Metric:1"
+
+# 2. longer address only
+down "192.168.42.10" "          inet addr:192.168.42.10  Bcast:192.168.42.255  Mask:255.255.255.0"
+
+# 3. longer address, and a dot matched as any character
+down "192.168.42.100" "          inet addr:192.168.42.100  Bcast:192.168.42.255  Mask:255.255.255.0"
+down "192.168.4251" "          inet addr:192.168.4251"
+
+# 4. empty listing, failing ifconfig
+down "empty listing"
+reset_records; echo 1 > "$work/ifconfig.status"
+run_monitor "down: ifconfig exits 1, no output" set 192.168.42.1
+expect_pkill_xl2tpd
+reset_records; echo 1 > "$work/ifconfig.status"
+listing "          inet addr:192.168.42.1  P-t-P:10.0.0.1  Mask:255.255.255.255"
+run_monitor "down: ifconfig exits 1 with the address" set 192.168.42.1
+expect_pkill_xl2tpd
+
+# 5. address only inside interface names
+down "vpn192.168.42.1" "vpn192.168.42.1 Link encap:Ethernet  HWaddr 02:42:AC:11:00:02" \
+    "          inet addr:10.0.0.5  Bcast:10.0.0.255  Mask:255.255.255.0"
+down "eth0.192.168.42.1" "eth0.192.168.42.1 Link encap:Ethernet  HWaddr 02:42:AC:11:00:02" \
+    "          inet addr:10.0.0.5  Bcast:10.0.0.255  Mask:255.255.255.0"
+down "interface named as the gateway" "192.168.42.1  Link encap:Ethernet  HWaddr 02:42:AC:11:00:02" \
+    "          inet addr:10.0.0.5  Bcast:10.0.0.255  Mask:255.255.255.0"
+
+# 6. unset, empty, blank
+silent unset
+silent set ''
+silent set '   '
+
+# 7. malformed values
+malformed "with a space" '192.168.42.1 x'
+malformed "interface name" ppp0
+malformed "octet over 255" 999.1.1.1
+malformed "three octets" 1.2.3
+malformed "five octets" 1.2.3.4.5
+malformed "leading zero" 01.2.3.4
+
+# 8. embedded newlines
+newline_value=$(printf '192.168.42.1\nx')
+malformed "embedded newline" "$newline_value"
+two_line_value=$(printf '192.168.42.1\nsecond-line-text-91d2')
+malformed "two lines" "$two_line_value"
+grep -q second-line-text-91d2 "$work/stderr" && fail "stderr contains the second line"
+
+if [ "$failures" -ne 0 ]; then
+    echo "$failures failure(s)"
+    exit 1
+fi
+echo OK
