@@ -12,23 +12,34 @@ fail() {
     exit 1
 }
 
-echo "== syntax: sh -n"
+# Script checks report every failure before exiting, so one run shows them all.
+failed=0
+flag() {
+    echo "FAIL: $*" >&2
+    failed=1
+}
+
+echo "== shell scripts: sh -n, shellcheck"
+if command -v shellcheck >/dev/null 2>&1; then
+    have_shellcheck=1
+else
+    have_shellcheck=0
+    flag "shellcheck is not on PATH — install ShellCheck; the gate does not skip it"
+fi
 found=0
 for script in ./*.sh; do
     [ -f "$script" ] || continue
     found=1
-    sh -n "$script" || fail "$script: syntax error"
+    sh -n "$script" || flag "$script: syntax error"
+    if [ "$have_shellcheck" -eq 1 ]; then
+        # Severity is warning, not the default, only because startup.sh carries
+        # five SC2086 notes that separate queued work fixes. Drop this flag once
+        # that lands.
+        shellcheck --shell=sh --severity=warning "$script" || flag "$script: shellcheck findings (see above)"
+    fi
 done
-[ "$found" -eq 1 ] || fail "no *.sh files found"
-
-echo "== shellcheck"
-if command -v shellcheck >/dev/null 2>&1; then
-    # Threshold is warning: the existing scripts carry note-level findings
-    # (unquoted variables) that are tracked separately.
-    shellcheck -S warning ./*.sh || fail "shellcheck reported warnings (see above)"
-else
-    echo "SKIP: shellcheck not installed"
-fi
+[ "$found" -eq 1 ] || flag "no *.sh files found"
+[ "$failed" -eq 0 ] || exit 1
 
 echo "== Dockerfile inputs"
 [ -f Dockerfile ] || fail "Dockerfile missing"

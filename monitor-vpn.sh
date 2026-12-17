@@ -3,9 +3,9 @@
 # Delay in secconds
 DELAY=45
 
-if [ $VPN_LOCAL_GATEWAY ]
+if [ -n "$VPN_LOCAL_GATEWAY" ]
     then
-        while [ "true" ]; do
+        while true; do
             if ! (ifconfig | grep "$VPN_LOCAL_GATEWAY" 1> /dev/null)
                 then
                     pkill xl2tpd
