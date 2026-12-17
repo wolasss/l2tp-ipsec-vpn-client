@@ -79,6 +79,9 @@ The previous `strongswan` based version of this docker image is still available 
 docker pull ubergarm/l2tp-ipsec-vpn-client:strongswan
 ```
 
+## Checks
+`./check.sh` is the gate; it needs only `sh` (ShellCheck is used when installed).
+
 ## TODO
 - [x] `ipsec` connection works
 - [x] `xl2tpd` ppp0 device creates
