@@ -34,6 +34,12 @@ Setup environment variables for your credentials and config:
     export VPN_USERNAME='myuser@myhost.com'
     export VPN_PASSWORD='mypass'
 
+All four are required. No value may contain a line break. `VPN_PSK` may not
+contain both `"` and `'`. Username, password and PSK are at most 255 bytes.
+`VPN_SERVER_IPV4` takes an IPv4 address or a hostname (letters, digits, `.`
+and `-`) of at most 99 bytes. The container exits at startup if a value breaks
+one of these rules, naming the variable but never printing its value.
+
 Now run it (you can daemonize of course after debugging):
 
     docker run --rm -it --privileged --net=host \
