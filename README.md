@@ -2,18 +2,15 @@ l2tp-ipsec-vpn-client
 ===
 [![](https://images.microbadger.com/badges/image/ubergarm/l2tp-ipsec-vpn-client.svg)](https://microbadger.com/images/ubergarm/l2tp-ipsec-vpn-client) [![](https://images.microbadger.com/badges/version/ubergarm/l2tp-ipsec-vpn-client.svg)](https://microbadger.com/images/ubergarm/l2tp-ipsec-vpn-client) [![License](https://img.shields.io/github/license/mashape/apistatus.svg)](https://github.com/ubergarm/l2tp-ipsec-vpn-client/blob/master/LICENSE)
 
-# wolasss fork changes
+A tiny Alpine based docker image to quickly setup an L2TP over IPsec VPN client w/ PSK.
+
+## Fork changes
 
 1. libreswan version 3.29 instead of buggy 3.32 (cannot establish connection to some vpns on 3.32 - known bug)
-2. added possibility to run commend after connection is established $VPN_CMD_ON_CONNECTED
+2. optional command run shortly after the connection is requested (`VPN_CMD_ON_CONNECTED`)
+3. optional connection monitoring that stops the container when the tunnel's local address is gone (`VPN_LOCAL_GATEWAY`)
 
-ex. `export VPN_CMD_ON_CONNECTED='ip route add 192.168.42.0/24 dev ppp0'`
-
-3. monitors vpn connection if $VPN_LOCAL_GATEWAY is provided and if ppp interface is not found (sometimes it is not established or connection is lost) it kills this container. (Allowing kubernetes or docker daemon to restart it and hence re-establish connection to the vpn)
-
-ex. `export VPN_LOCAL_GATEWAY='192.168.42.1'`
-
-A tiny Alpine based docker image to quickly setup an L2TP over IPsec VPN client w/ PSK.
+See [Run](#run) for how to set them.
 
 ## Motivation
 Does your office or a client have a VPN server already setup and you
@@ -27,12 +24,30 @@ here is all you need:
 4. Password
 
 ## Run
+The container reads these environment variables:
+
+| Variable | Required | What it does | Example | When unset |
+| --- | --- | --- | --- | --- |
+| `VPN_SERVER_IPV4` | yes | IPv4 address of the VPN server | `1.2.3.4` | the connection cannot be established |
+| `VPN_PSK` | yes | IPsec pre shared key | `my pre shared key` | the connection cannot be established |
+| `VPN_USERNAME` | yes | L2TP/PPP username | `myuser@myhost.com` | the connection cannot be established |
+| `VPN_PASSWORD` | yes | L2TP/PPP password | `mypass` | the connection cannot be established |
+| `VPN_CMD_ON_CONNECTED` | no | a shell command run once inside the container, about 17 seconds after the L2TP connection is requested, if the container is still running; it does not wait for or check the tunnel | `ip route add 192.168.42.0/24 dev ppp0` | nothing runs |
+| `VPN_LOCAL_GATEWAY` | no | the tunnel's local address; the container checks every 45 seconds that an interface carries it and stops itself when it is gone, so Docker or Kubernetes can restart it. Set it to the tunnel's actual local address (read it from `ip a show ppp0` on a working connection): any other value stops a healthy tunnel | `192.168.42.1` | no monitoring |
+
 Setup environment variables for your credentials and config:
 
     export VPN_SERVER_IPV4='1.2.3.4'
     export VPN_PSK='my pre shared key'
     export VPN_USERNAME='myuser@myhost.com'
     export VPN_PASSWORD='mypass'
+    # optional: replace the VPN_LOCAL_GATEWAY address with your tunnel's actual local address before uncommenting
+    # export VPN_CMD_ON_CONNECTED='ip route add 192.168.42.0/24 dev ppp0'
+    # export VPN_LOCAL_GATEWAY='192.168.42.1'
+
+Build the image from the repository root:
+
+    docker build -t l2tp-ipsec-vpn-client .
 
 Now run it (you can daemonize of course after debugging):
 
@@ -42,7 +57,11 @@ Now run it (you can daemonize of course after debugging):
                -e VPN_PSK \
                -e VPN_USERNAME \
                -e VPN_PASSWORD \
-                  ubergarm/l2tp-ipsec-vpn-client
+               -e VPN_CMD_ON_CONNECTED \
+               -e VPN_LOCAL_GATEWAY \
+                  l2tp-ipsec-vpn-client
+
+The upstream `ubergarm/l2tp-ipsec-vpn-client` image does not include the two optional variables, so build locally to use them.
 
 ## Route
 From the host machine configure traffic to route through VPN link:
