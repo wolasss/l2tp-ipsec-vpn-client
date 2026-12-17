@@ -1,0 +1,306 @@
+#!/bin/sh
+# Runs startup.sh's templating against copies of the shipped config files in
+# a throwaway directory. Synthetic credentials only; nothing outside the
+# temporary directory is written.
+# Usage: sh test-startup.sh, or TEST_SHELL="busybox ash" sh test-startup.sh
+set -eu
+
+repo=$(cd "$(dirname "$0")" && pwd)
+test_shell="${TEST_SHELL:-sh}"
+root=$(mktemp -d "${TMPDIR:-/tmp}/test-startup.XXXXXX")
+trap 'rm -r -f -- "$root"' EXIT
+trap 'exit 1' INT TERM
+
+newline=$(printf '\nx')
+newline=${newline%x}
+# shellcheck disable=SC2034 # read inside eval below
+carriage_return=$(printf '\r')
+passed=0
+failed=0
+case_number=0
+
+# Each template line, as the anchor startup.sh rewrites.
+anchors='^[[:space:]]*right=|^lns = |^name[[:space:]]|^password[[:space:]]|^: PSK '
+
+defaults() {
+    server='1.2.3.4'
+    psk='my pre shared key'
+    username='myuser@myhost.com'
+    password='mypass'
+}
+
+new_case() {
+    case_name=$1
+    case_number=$((case_number + 1))
+    case_dir="$root/$case_number"
+    mkdir -p "$case_dir/etc" "$case_dir/tmp" "$case_dir/stray" "$case_dir/before"
+    # Files a globbed * in the working directory would expand to.
+    : > "$case_dir/stray/GLOBBED-one"
+    : > "$case_dir/stray/GLOBBED-two"
+    for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+        cp "$repo/$file" "$case_dir/etc/$file"
+    done
+    case_failed=0
+    defaults
+}
+
+snapshot() {
+    cp "$case_dir/etc/"* "$case_dir/before/"
+}
+
+run_startup() {
+    snapshot
+    set --
+    if [ -n "${server+set}" ]; then set -- "$@" "VPN_SERVER_IPV4=$server"; fi
+    if [ -n "${psk+set}" ]; then set -- "$@" "VPN_PSK=$psk"; fi
+    if [ -n "${username+set}" ]; then set -- "$@" "VPN_USERNAME=$username"; fi
+    if [ -n "${password+set}" ]; then set -- "$@" "VPN_PASSWORD=$password"; fi
+    status=0
+    # shellcheck disable=SC2086 # TEST_SHELL may be two words, e.g. "busybox ash"
+    (cd "$case_dir/stray" && env -i PATH="$PATH" TMPDIR="$case_dir/tmp" \
+        IPSEC_CONF="$case_dir/etc/ipsec.conf" \
+        IPSEC_SECRETS="$case_dir/etc/ipsec.secrets" \
+        XL2TPD_CONF="$case_dir/etc/xl2tpd.conf" \
+        PPP_OPTIONS="$case_dir/etc/options.l2tpd.client" \
+        "$@" $test_shell "$repo/startup.sh" --template-only) \
+        > "$case_dir/stdout" 2> "$case_dir/stderr" || status=$?
+}
+
+problem() {
+    echo "  $case_name: $1" >&2
+    case_failed=1
+}
+
+finish() {
+    if [ -n "$(ls -A "$case_dir/tmp")" ]; then
+        problem "temporary files left in TMPDIR"
+    fi
+    if [ "$case_failed" -eq 0 ]; then
+        passed=$((passed + 1))
+        echo "ok   $case_name"
+    else
+        failed=$((failed + 1))
+        echo "FAIL $case_name"
+    fi
+}
+
+expect_ok() {
+    [ "$status" -eq 0 ] || problem "exit $status, expected 0"
+    [ ! -s "$case_dir/stderr" ] || problem "unexpected stderr"
+    # Every line that is not templated is unchanged and in place.
+    for file in ipsec.conf xl2tpd.conf options.l2tpd.client; do
+        grep -Ev "$anchors" "$case_dir/before/$file" > "$case_dir/expected-rest"
+        grep -Ev "$anchors" "$case_dir/etc/$file" > "$case_dir/actual-rest" || true
+        cmp -s "$case_dir/expected-rest" "$case_dir/actual-rest" || problem "$file: untemplated lines changed"
+    done
+}
+
+# expect_line <file> <exact line>
+expect_line() {
+    grep -Fxq -- "$2" "$case_dir/etc/$1" || problem "$1: expected line not found"
+}
+
+# expect_secrets <exact file content without trailing newline>
+expect_secrets() {
+    printf '%s\n' "$1" > "$case_dir/expected-secrets"
+    cmp -s "$case_dir/expected-secrets" "$case_dir/etc/ipsec.secrets" || problem "ipsec.secrets: unexpected content"
+}
+
+# expect_rejected <VARIABLE> <marker that must not be printed>
+expect_rejected() {
+    [ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+    for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+        cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+    done
+    grep -Fq "startup.sh: $1:" "$case_dir/stderr" || problem "stderr does not name $1"
+    if [ -n "$2" ] && grep -Fq -- "$2" "$case_dir/stderr" "$case_dir/stdout"; then
+        problem "output contains the value"
+    fi
+}
+
+repeat() {
+    printf "%0${2}d" 0 | tr 0 "$1"
+}
+
+# --- values that must be written exactly ---
+
+new_case "README example"
+run_startup
+expect_ok
+expect_line ipsec.conf '    right=1.2.3.4'
+expect_line xl2tpd.conf 'lns = 1.2.3.4'
+expect_line options.l2tpd.client 'name "myuser@myhost.com"'
+expect_line options.l2tpd.client 'password "mypass"'
+expect_secrets ': PSK "my pre shared key"'
+finish
+
+new_case "password with / & \\ * \$ # ' and spaces"
+password="a/b&c\\d*e\$f#g'h i SYNTHpw1"
+run_startup
+expect_ok
+expect_line options.l2tpd.client "password \"a/b&c\\\\d*e\$f#g'h i SYNTHpw1\""
+expect_line options.l2tpd.client 'name "myuser@myhost.com"'
+finish
+
+new_case "password with a double quote"
+password='SYNTHpw2"x'
+run_startup
+expect_ok
+expect_line options.l2tpd.client 'password "SYNTHpw2\"x"'
+finish
+
+new_case "username with @ and a backslash"
+username='DOMAIN\SYNTHuser@example.com'
+run_startup
+expect_ok
+expect_line options.l2tpd.client 'name "DOMAIN\\SYNTHuser@example.com"'
+finish
+
+new_case "PSK with a double quote"
+psk='SYNTHpsk "quoted" * &'
+run_startup
+expect_ok
+expect_secrets ": PSK 'SYNTHpsk \"quoted\" * &'"
+finish
+
+new_case "PSK with a single quote"
+psk="it's SYNTHpsk"
+run_startup
+expect_ok
+expect_secrets ": PSK \"it's SYNTHpsk\""
+finish
+
+new_case "hostname server"
+server='vpn-1.example.com'
+run_startup
+expect_ok
+expect_line ipsec.conf '    right=vpn-1.example.com'
+expect_line xl2tpd.conf 'lns = vpn-1.example.com'
+finish
+
+# --- length limits ---
+
+for variable in username password psk; do
+    new_case "$variable of 255 bytes"
+    eval "$variable=\$(repeat a 255)"
+    run_startup
+    expect_ok
+    finish
+
+    new_case "$variable of 256 bytes"
+    eval "$variable=\$(repeat b 256)"
+    run_startup
+    case "$variable" in
+        username) name=VPN_USERNAME ;;
+        password) name=VPN_PASSWORD ;;
+        psk) name=VPN_PSK ;;
+    esac
+    expect_rejected "$name" "bbbbbbbbbb"
+    finish
+done
+
+new_case "server of 99 bytes"
+server=$(repeat a 99)
+run_startup
+expect_ok
+expect_line xl2tpd.conf "lns = $server"
+finish
+
+new_case "server of 100 bytes"
+server=$(repeat c 100)
+run_startup
+expect_rejected VPN_SERVER_IPV4 "cccccccccc"
+finish
+
+# --- values that must be rejected ---
+
+new_case "password with a newline and a second pppd option"
+password="SYNTHpw3${newline}plugin evil.so"
+run_startup
+expect_rejected VPN_PASSWORD SYNTHpw3
+finish
+
+new_case "username with a newline and a second pppd option"
+username="SYNTHuser4${newline}plugin evil.so"
+run_startup
+expect_rejected VPN_USERNAME SYNTHuser4
+finish
+
+new_case "server with a newline"
+server="10.0.0.1${newline}SYNTHsrv5"
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv5
+finish
+
+new_case "server with a slash"
+server='10.0.0.1/SYNTHsrv6'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv6
+finish
+
+new_case "server with spaces"
+server='10.0.0.1 SYNTHsrv7'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv7
+finish
+
+new_case "server starting with a dash"
+server='-SYNTHsrv8'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv8
+finish
+
+new_case "PSK with a newline"
+psk="SYNTHpsk9${newline}: PSK \"other\""
+run_startup
+expect_rejected VPN_PSK SYNTHpsk9
+finish
+
+new_case "PSK with both quote characters"
+psk="SYNTHpsk10 \" '"
+run_startup
+expect_rejected VPN_PSK SYNTHpsk10
+finish
+
+for variable in server psk username password; do
+    case "$variable" in
+        server) name=VPN_SERVER_IPV4 ;;
+        psk) name=VPN_PSK ;;
+        username) name=VPN_USERNAME ;;
+        password) name=VPN_PASSWORD ;;
+    esac
+
+    new_case "$name with a carriage return"
+    eval "$variable=\"SYNTHcr11\${carriage_return}x\""
+    run_startup
+    expect_rejected "$name" SYNTHcr11
+    finish
+
+    new_case "$name unset"
+    unset "$variable"
+    run_startup
+    expect_rejected "$name" ""
+    [ "$(cat "$case_dir/stderr")" = "startup.sh: $name: must be set and non-empty" ] || problem "unexpected stderr"
+    finish
+
+    new_case "$name empty"
+    eval "$variable="
+    run_startup
+    expect_rejected "$name" ""
+    [ "$(cat "$case_dir/stderr")" = "startup.sh: $name: must be set and non-empty" ] || problem "unexpected stderr"
+    finish
+done
+
+new_case "options file without a password line"
+grep -v '^password' "$repo/options.l2tpd.client" > "$case_dir/etc/options.l2tpd.client"
+password='SYNTHpw12'
+run_startup
+[ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+    cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+done
+if grep -Fq SYNTHpw12 "$case_dir/stderr"; then problem "output contains the value"; fi
+finish
+
+echo "test-startup.sh ($test_shell): $passed passed, $failed failed"
+[ "$failed" -eq 0 ]
