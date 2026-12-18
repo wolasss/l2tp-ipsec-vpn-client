@@ -125,7 +125,7 @@ docker pull ubergarm/l2tp-ipsec-vpn-client:strongswan
 ```
 
 ## Development
-Run `./check.sh` from the repository root before sending a change. It runs ShellCheck over every script, checks the Dockerfile and config templates, and runs every test suite (`test-startup.sh` and each `tests/*.test.sh`). It needs `sh` and [ShellCheck](https://www.shellcheck.net/) on `PATH`, and fails if ShellCheck is missing. No network, Docker or root needed.
+Run `./check.sh` from the repository root before sending a change. It runs ShellCheck over every script, checks the Dockerfile and config templates, and runs every test suite (`test-startup.sh` and each `tests/*.test.sh`). It needs `sh` and [ShellCheck](https://www.shellcheck.net/) on `PATH`, and fails if ShellCheck is missing. When `busybox` is on `PATH`, it also runs `test-startup.sh` under `busybox ash`, the shell family the Alpine image ships. Busybox is optional: without it the gate still runs every suite under `sh` and prints a line saying the busybox pass was not run. No network, Docker or root needed.
 
 ## TODO
 - [x] `ipsec` connection works
