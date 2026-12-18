@@ -173,6 +173,29 @@ expect_ok
 expect_secrets ": PSK \"it's SYNTHpsk\""
 finish
 
+# Spaces at either end, or two in a row, belong to the value: nothing trims
+# or squeezes them on the way into the quoted word.
+new_case "credentials with leading, trailing and doubled spaces"
+psk='  SYNTHpsk  two  '
+username=' SYNTHuser '
+password='  SYNTHpw3  x  '
+run_startup
+expect_ok
+expect_secrets ': PSK "  SYNTHpsk  two  "'
+expect_line options.l2tpd.client 'name " SYNTHuser "'
+expect_line options.l2tpd.client 'password "  SYNTHpw3  x  "'
+finish
+
+# A trailing backslash left unescaped would escape pppd's closing quote.
+new_case "username and password ending in a backslash"
+username="SYNTHuser4\\"
+password="SYNTHpw4\\\\"
+run_startup
+expect_ok
+expect_line options.l2tpd.client 'name "SYNTHuser4\\"'
+expect_line options.l2tpd.client 'password "SYNTHpw4\\\\"'
+finish
+
 new_case "hostname server"
 server='vpn-1.example.com'
 run_startup
