@@ -41,6 +41,7 @@ new_case() {
         cp "$repo/$file" "$case_dir/etc/$file"
     done
     case_failed=0
+    case_locale=C
     defaults
 }
 
@@ -57,7 +58,7 @@ run_startup() {
     if [ -n "${password+set}" ]; then set -- "$@" "VPN_PASSWORD=$password"; fi
     status=0
     # shellcheck disable=SC2086 # TEST_SHELL may be two words, e.g. "busybox ash"
-    (cd "$case_dir/stray" && env -i PATH="$PATH" TMPDIR="$case_dir/tmp" \
+    (cd "$case_dir/stray" && env -i PATH="$PATH" LC_ALL="$case_locale" TMPDIR="$case_dir/tmp" \
         IPSEC_CONF="$case_dir/etc/ipsec.conf" \
         IPSEC_SECRETS="$case_dir/etc/ipsec.secrets" \
         XL2TPD_CONF="$case_dir/etc/xl2tpd.conf" \
@@ -248,6 +249,26 @@ new_case "server starting with a dash"
 server='-SYNTHsrv8'
 run_startup
 expect_rejected VPN_SERVER_IPV4 SYNTHsrv8
+finish
+
+new_case "server starting with a dot"
+server='.SYNTHsrv13.example.com'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv13
+finish
+
+new_case "server with an underscore"
+server='SYNTHsrv_14.example.com'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv_14
+finish
+
+# The image sets LANG=C.UTF-8; a ranged [a-z] could match an accented letter there.
+new_case "server with a non-ASCII letter under C.UTF-8"
+case_locale=C.UTF-8
+server=$(printf 'SYNTHsrv15\303\251.example.com')
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv15
 finish
 
 new_case "PSK with a newline"
