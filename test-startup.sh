@@ -300,6 +300,19 @@ for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
     cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
 done
 if grep -Fq SYNTHpw12 "$case_dir/stderr"; then problem "output contains the value"; fi
+[ "$(cat "$case_dir/stderr")" = "startup.sh: $case_dir/etc/options.l2tpd.client: no line to template" ] || problem "stderr does not name the options file"
+finish
+
+new_case "options file without a name line"
+grep -v '^name' "$repo/options.l2tpd.client" > "$case_dir/etc/options.l2tpd.client"
+username='SYNTHuser13'
+run_startup
+[ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+    cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+done
+if grep -Fq SYNTHuser13 "$case_dir/stderr"; then problem "output contains the value"; fi
+[ "$(cat "$case_dir/stderr")" = "startup.sh: $case_dir/etc/options.l2tpd.client: no line to template" ] || problem "stderr does not name the options file"
 finish
 
 echo "test-startup.sh ($test_shell): $passed passed, $failed failed"
