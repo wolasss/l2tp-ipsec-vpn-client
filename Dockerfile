@@ -17,7 +17,10 @@ COPY xl2tpd.conf /etc/xl2tpd/xl2tpd.conf
 COPY options.l2tpd.client /etc/ppp/options.l2tpd.client
 COPY startup.sh /
 COPY monitor-vpn.sh /
+COPY healthcheck.sh /
 
-RUN chmod u+x /startup.sh && chmod u+x /monitor-vpn.sh
+RUN chmod u+x /startup.sh && chmod u+x /monitor-vpn.sh && chmod u+x /healthcheck.sh
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=2 CMD ["/healthcheck.sh"]
 
 CMD ["/startup.sh"]

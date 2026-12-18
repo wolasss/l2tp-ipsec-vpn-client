@@ -71,6 +71,24 @@ Now run it (you can daemonize of course after debugging):
 
 The upstream `ubergarm/l2tp-ipsec-vpn-client` image does not include the two optional variables, so build locally to use them.
 
+## Health
+The image has a Docker health check, so `docker ps` shows the container as
+`starting`, then `healthy` or `unhealthy`:
+
+- With `VPN_LOCAL_GATEWAY` set, healthy means that address is on an interface.
+  A value that is not a dotted IPv4 address is always unhealthy.
+- Without it, healthy means an interface whose name starts with `ppp` has an
+  IPv4 address.
+
+Health is reported only. Docker does not restart or stop an unhealthy
+container. Under `--net=host` a PPP link the host itself owns also counts, so
+the check without `VPN_LOCAL_GATEWAY` is best effort.
+
+    docker inspect --format '{{.State.Health.Status}}' <container>
+
+A compose service can wait for the tunnel with `depends_on:` and
+`condition: service_healthy`.
+
 ## Route
 From the host machine configure traffic to route through VPN link:
 
