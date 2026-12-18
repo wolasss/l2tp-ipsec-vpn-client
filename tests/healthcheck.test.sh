@@ -131,6 +131,13 @@ gateway "local address on ppp0" 192.168.42.1 0 "$HEALTHY_GATEWAY" \
     "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3"
 gateway "P-t-P field" 192.0.2.1 0 "$HEALTHY_GATEWAY" \
     "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3"
+gateway "net-tools local address" 192.168.42.1 0 "$HEALTHY_GATEWAY" \
+    "$PPP0_NETTOOLS_1" "$PPP0_NETTOOLS_2"
+gateway "net-tools destination field" 192.0.2.1 0 "$HEALTHY_GATEWAY" \
+    "$PPP0_NETTOOLS_1" "$PPP0_NETTOOLS_2"
+gateway "net-tools longer address" 192.168.42.1 1 "$UNHEALTHY_GATEWAY" \
+    "eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500" \
+    "        inet 192.168.42.10  netmask 255.255.255.0  broadcast 192.168.42.255"
 
 # 2. gateway only as a substring of a longer address
 gateway "longer address after" 192.168.42.1 1 "$UNHEALTHY_GATEWAY" \
