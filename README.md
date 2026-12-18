@@ -28,12 +28,14 @@ The container reads these environment variables:
 
 | Variable | Required | What it does | Example | When unset |
 | --- | --- | --- | --- | --- |
-| `VPN_SERVER_IPV4` | yes | IPv4 address of the VPN server | `1.2.3.4` | the connection cannot be established |
-| `VPN_PSK` | yes | IPsec pre shared key | `my pre shared key` | the connection cannot be established |
-| `VPN_USERNAME` | yes | L2TP/PPP username | `myuser@myhost.com` | the connection cannot be established |
-| `VPN_PASSWORD` | yes | L2TP/PPP password | `mypass` | the connection cannot be established |
+| `VPN_SERVER_IPV4` | yes | IPv4 address or hostname of the VPN server | `1.2.3.4` | the container exits at startup, naming the variable; the same when empty (rules below) |
+| `VPN_PSK` | yes | IPsec pre shared key | `my pre shared key` | the container exits at startup, naming the variable; the same when empty (rules below) |
+| `VPN_USERNAME` | yes | L2TP/PPP username | `myuser@myhost.com` | the container exits at startup, naming the variable; the same when empty (rules below) |
+| `VPN_PASSWORD` | yes | L2TP/PPP password | `mypass` | the container exits at startup, naming the variable; the same when empty (rules below) |
 | `VPN_CMD_ON_CONNECTED` | no | a shell command run once inside the container, about 17 seconds after the L2TP connection is requested, if the container is still running; it does not wait for or check the tunnel | `ip route add 192.168.42.0/24 dev ppp0` | nothing runs |
-| `VPN_LOCAL_GATEWAY` | no | the tunnel's local address; the container checks every 45 seconds that an interface carries it and stops itself when it is gone, so Docker or Kubernetes can restart it. Set it to the tunnel's actual local address (read it from `ip a show ppp0` on a working connection): any other value stops a healthy tunnel | `192.168.42.1` | no monitoring |
+| `VPN_LOCAL_GATEWAY` | no | the tunnel's local address; the container checks every 45 seconds that an interface carries it and stops itself when it is gone, so Docker or Kubernetes can restart it. Set it to the tunnel's actual local address (read it from `ip a show ppp0` on a working connection): a well-formed address that no interface carries stops a healthy tunnel, one that another interface carries is never seen as gone, and a malformed value turns monitoring off (see below) | `192.168.42.1` | no monitoring; an empty or whitespace-only value counts as unset |
+
+A non-blank `VPN_LOCAL_GATEWAY` that is not a dotted IPv4 address (four octets, 0-255, no leading zeros) does not stop the container: the monitor prints one line to stderr, starting `monitor-vpn.sh: VPN_LOCAL_GATEWAY is not a dotted IPv4 address (four octets, 0-255)`, and exits, and the container keeps running with no monitoring. The monitor is started about 40 seconds after the IPsec connection is up, and only if the L2TP connection request could be written, so the line appears then, not at startup. An empty or whitespace-only value prints nothing.
 
 Setup environment variables for your credentials and config:
 
