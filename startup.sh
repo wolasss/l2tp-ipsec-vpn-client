@@ -9,6 +9,10 @@ IPSEC_CONF="${IPSEC_CONF:-/etc/ipsec.conf}"
 IPSEC_SECRETS="${IPSEC_SECRETS:-/etc/ipsec.secrets}"
 XL2TPD_CONF="${XL2TPD_CONF:-/etc/xl2tpd/xl2tpd.conf}"
 PPP_OPTIONS="${PPP_OPTIONS:-/etc/ppp/options.l2tpd.client}"
+# Docker restarts the same container, so pluto's lock file from the last run
+# is still there: pluto was killed, not shut down, and refuses to start while
+# the file exists.
+PLUTO_LOCK_FILE="${PLUTO_LOCK_FILE:-/run/pluto/pluto.pid}"
 
 # Names the variable and a fixed reason. Never pass it a value.
 reject() {
@@ -112,6 +116,7 @@ template_configs || exit 1
 # startup ipsec tunnel
 ipsec initnss
 sleep 1
+rm -f -- "$PLUTO_LOCK_FILE"
 ipsec pluto --stderrlog --config /etc/ipsec.conf
 sleep 5
 ipsec auto --up L2TP-PSK
