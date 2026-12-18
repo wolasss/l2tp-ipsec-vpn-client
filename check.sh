@@ -73,14 +73,16 @@ for required in startup.sh monitor-vpn.sh; do
 done
 
 echo "== template anchors"
-# startup.sh rewrites these lines with sed; a missing anchor is a silent no-op.
-# One row per templated line: <file>|<grep pattern>
+# startup.sh fails at container start when a template has no line to rewrite.
+# One row per templated line: <file>|<ERE>. Each ERE matches what the pattern
+# startup.sh passes to replace_line matches ("[ ]" stands for a trailing space
+# an editor would strip); change both together.
 while IFS='|' read -r file pattern; do
     [ -f "$file" ] || fail "$file: missing"
-    grep -q -- "$pattern" "$file" || fail "$file: no line matching '$pattern' for startup.sh to rewrite"
+    grep -Eq -- "$pattern" "$file" || fail "$file: no line matching '$pattern' for startup.sh to rewrite"
 done <<'ANCHORS'
-ipsec.conf|right=
-xl2tpd.conf|lns =[[:space:]]
+ipsec.conf|^[[:space:]]*right=
+xl2tpd.conf|^lns =[ ]
 options.l2tpd.client|^name[[:space:]]
 options.l2tpd.client|^password[[:space:]]
 ANCHORS
