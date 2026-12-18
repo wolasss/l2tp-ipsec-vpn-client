@@ -129,9 +129,39 @@ if ! (ipsec status | grep 'ISAKMP SA established' && ipsec status | grep 'IPsec 
         exit 1
 fi
 
+# Overridable so tests/startup-connect.test.sh can run this outside the image.
+XL2TPD_CONTROL="${XL2TPD_CONTROL:-/var/run/xl2tpd/l2tp-control}"
+MONITOR_SCRIPT="${MONITOR_SCRIPT:-/monitor-vpn.sh}"
+HEALTHCHECK_SCRIPT="${HEALTHCHECK_SCRIPT:-/healthcheck.sh}"
+XL2TPD_BIN="${XL2TPD_BIN:-/usr/sbin/xl2tpd}"
+# VPN_CMD_ON_CONNECTED waits for the tunnel: one check, then one every
+# interval until the limit (seconds) has passed.
+TUNNEL_CHECK_INTERVAL=5
+TUNNEL_CHECK_LIMIT=60
+
 (
-    sleep 25 && echo "c myVPN" > /var/run/xl2tpd/l2tp-control && sleep 15 && (/monitor-vpn.sh start &) && sleep 2 && eval "$VPN_CMD_ON_CONNECTED"
+    sleep 25
+    echo "c myVPN" > "$XL2TPD_CONTROL" || exit 1
+    sleep 15
+    ("$MONITOR_SCRIPT" start &)
+    sleep 2
+    case "${VPN_CMD_ON_CONNECTED:-}" in
+        *[![:space:]]*) ;;
+        *) exit 0 ;;
+    esac
+    # healthcheck.sh is the one definition of "the tunnel is up". The skip
+    # line is fixed text: the command and the VPN_* values can carry secrets.
+    waited=0
+    until "$HEALTHCHECK_SCRIPT" >/dev/null 2>&1; do
+        if [ "$waited" -ge "$TUNNEL_CHECK_LIMIT" ]; then
+            echo "startup.sh: the tunnel did not come up; VPN_CMD_ON_CONNECTED was skipped" >&2
+            exit 0
+        fi
+        sleep "$TUNNEL_CHECK_INTERVAL"
+        waited=$((waited + TUNNEL_CHECK_INTERVAL))
+    done
+    eval "$VPN_CMD_ON_CONNECTED"
 ) &
 
 # startup xl2tpd ppp daemon then send it a connect command
-exec /usr/sbin/xl2tpd -p /var/run/xl2tpd.pid -c /etc/xl2tpd/xl2tpd.conf -C /var/run/xl2tpd/l2tp-control -D
+exec "$XL2TPD_BIN" -p /var/run/xl2tpd.pid -c /etc/xl2tpd/xl2tpd.conf -C "$XL2TPD_CONTROL" -D
