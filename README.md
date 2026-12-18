@@ -76,6 +76,7 @@ The image has a Docker health check, so `docker ps` shows the container as
 `starting`, then `healthy` or `unhealthy`:
 
 - With `VPN_LOCAL_GATEWAY` set, healthy means that address is on an interface.
+  A value that is not a dotted IPv4 address is always unhealthy.
 - Without it, healthy means an interface whose name starts with `ppp` has an
   IPv4 address.
 

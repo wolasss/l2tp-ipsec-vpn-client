@@ -45,6 +45,7 @@ export VPN_PSK VPN_PASSWORD VPN_USERNAME
 
 HEALTHY_GATEWAY="healthy: gateway address is on an interface"
 UNHEALTHY_GATEWAY="unhealthy: gateway address is not on any interface"
+INVALID_GATEWAY="unhealthy: gateway address is not a dotted IPv4 address"
 HEALTHY_PPP="healthy: a ppp interface has an address"
 UNHEALTHY_PPP="unhealthy: no ppp interface has an address"
 UNHEALTHY_IFCONFIG="unhealthy: ifconfig failed"
@@ -140,30 +141,39 @@ gateway "longer address before" 192.168.42.1 1 "$UNHEALTHY_GATEWAY" \
 # 3. gateway absent, or equal only to an interface name
 gateway "absent" 192.168.42.1 1 "$UNHEALTHY_GATEWAY" "$ETH0_1" "$ETH0_2" "$LO_1" "$LO_2"
 gateway "empty listing" 192.168.42.1 1 "$UNHEALTHY_GATEWAY"
-gateway "interface name ppp0" ppp0 1 "$UNHEALTHY_GATEWAY" \
+gateway "interface name ppp0" ppp0 1 "$INVALID_GATEWAY" \
     "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3"
 gateway "interface named as the gateway" 192.168.42.1 1 "$UNHEALTHY_GATEWAY" \
     "192.168.42.1  Link encap:Ethernet  HWaddr 02:42:AC:11:00:02" "$ETH0_2"
 
-# 4. glob and regex characters are literal
+# 4. glob and regex characters are refused, never matched as patterns
 for value in '*' '.*' '[0-9]*' '192.168.42.?' '-e'; do
-    gateway "literal '$value'" "$value" 1 "$UNHEALTHY_GATEWAY" \
+    gateway "literal '$value'" "$value" 1 "$INVALID_GATEWAY" \
         "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3"
 done
 gateway "dot is not a wildcard" 192.168.42.1 1 "$UNHEALTHY_GATEWAY" \
     "$PPP0_BUSYBOX_1" "          inet addr:192x168x42x1  P-t-P:192.0.2.1"
 
-# 5. control characters never match
+# 5. control characters are refused
 newline_after=$(printf '192.168.42.1\nabsent')
 newline_before=$(printf 'absent\n192.168.42.1')
 tab_value=$(printf '192.168.42.1\t')
 cr_value=$(printf '192.168.42.1\r')
 for value in "$newline_after" "$newline_before" "$tab_value" "$cr_value"; do
-    gateway "control character" "$value" 1 "$UNHEALTHY_GATEWAY" \
+    gateway "control character" "$value" 1 "$INVALID_GATEWAY" \
         "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3"
 done
 
-# 6. no gateway: a ppp interface with an IPv4 address
+# 6. malformed values are refused before matching, even when a field equals them
+for value in UP Mask 255 192.168.42 192.168.42.1.5 192.168.042.1 192.168.42.256 \
+    ' 192.168.42.1' '192.168.42.1 '; do
+    gateway "malformed '$value'" "$value" 1 "$INVALID_GATEWAY" \
+        "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3" "$ETH0_1" "$ETH0_2"
+done
+gateway "zero octets" 0.0.0.0 1 "$UNHEALTHY_GATEWAY" \
+    "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3"
+
+# 7. no gateway: a ppp interface with an IPv4 address
 nogateway "busybox ppp0" unset 0 "$HEALTHY_PPP" \
     "$ETH0_1" "$ETH0_2" "" "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3"
 nogateway "net-tools ppp0" unset 0 "$HEALTHY_PPP" "$PPP0_NETTOOLS_1" "$PPP0_NETTOOLS_2"
@@ -176,7 +186,7 @@ nogateway "ppp0 with only net-tools inet6" unset 1 "$UNHEALTHY_PPP" \
     "$PPP0_NETTOOLS_1" "        inet6 fe80::1  prefixlen 64  scopeid 0x20<link>"
 nogateway "empty listing" unset 1 "$UNHEALTHY_PPP"
 
-# 7. empty and blank gateway behave as unset
+# 8. empty and blank gateway behave as unset
 tab_only=$(printf '\t')
 for value in '' '   ' "$tab_only"; do
     nogateway "blank '$value', ppp0 up" set "$value" 0 "$HEALTHY_PPP" \
@@ -184,7 +194,7 @@ for value in '' '   ' "$tab_only"; do
     nogateway "blank '$value', no ppp" set "$value" 1 "$UNHEALTHY_PPP" "$ETH0_1" "$ETH0_2"
 done
 
-# 8. ifconfig failing or missing
+# 9. ifconfig failing or missing
 for mode in unset set; do
     reset_records; echo 1 > "$work/ifconfig.status"
     run_check "ifconfig exits 1, no output ($mode)" "$mode" 192.168.42.1

@@ -8,16 +8,38 @@ listing=$(ifconfig 2>/dev/null) || {
     exit 1
 }
 
+# Four dot-separated decimal octets, 0-255, no leading zeros. Same rule as
+# monitor-vpn.sh's valid_ipv4, copied because that script runs its kill loop
+# when executed. Without it a value such as UP or Mask would match interface
+# metadata, and grep -F would read a newline in the value as alternatives.
+valid_ipv4() {
+    case "$1" in
+        *[!0-9.]* | .* | *. | *..*) return 1 ;;
+    esac
+    ipv4_saved_ifs=$IFS
+    IFS=.
+    # shellcheck disable=SC2086 # splitting on IFS=. is the point
+    set -- $1
+    IFS=$ipv4_saved_ifs
+    [ "$#" -eq 4 ] || return 1
+    for ipv4_octet in "$@"; do
+        case "$ipv4_octet" in
+            0) ;;
+            0*) return 1 ;;
+            [0-9] | [0-9][0-9] | [0-9][0-9][0-9]) ;;
+            *) return 1 ;;
+        esac
+        [ "$ipv4_octet" -le 255 ] || return 1
+    done
+    return 0
+}
+
 case "$VPN_LOCAL_GATEWAY" in
     *[![:space:]]*)
-        # grep -F reads a newline in the pattern as a list of alternatives,
-        # so a value with any control character can never be a match.
-        case "$VPN_LOCAL_GATEWAY" in
-            *[[:cntrl:]]*)
-                echo "unhealthy: gateway address is not on any interface"
-                exit 1
-                ;;
-        esac
+        if ! valid_ipv4 "$VPN_LOCAL_GATEWAY"; then
+            echo "unhealthy: gateway address is not a dotted IPv4 address"
+            exit 1
+        fi
         # Same whole-field match as monitor-vpn.sh's tunnel_up: the first
         # field of a line is the interface name, dropped so a name never counts.
         if printf '%s\n' "$listing" \
