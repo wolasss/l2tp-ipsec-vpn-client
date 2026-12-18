@@ -27,6 +27,7 @@ defaults() {
     psk='my pre shared key'
     username='myuser@myhost.com'
     password='mypass'
+    unset locale
 }
 
 new_case() {
@@ -55,6 +56,7 @@ run_startup() {
     if [ -n "${psk+set}" ]; then set -- "$@" "VPN_PSK=$psk"; fi
     if [ -n "${username+set}" ]; then set -- "$@" "VPN_USERNAME=$username"; fi
     if [ -n "${password+set}" ]; then set -- "$@" "VPN_PASSWORD=$password"; fi
+    if [ -n "${locale+set}" ]; then set -- "$@" "LANG=$locale" "LC_ALL=$locale"; fi
     status=0
     # shellcheck disable=SC2086 # TEST_SHELL may be two words, e.g. "busybox ash"
     (cd "$case_dir/stray" && env -i PATH="$PATH" TMPDIR="$case_dir/tmp" \
@@ -211,6 +213,37 @@ server=$(repeat c 100)
 run_startup
 expect_rejected VPN_SERVER_IPV4 "cccccccccc"
 finish
+
+# The image runs with LANG C.UTF-8, where some shells count ${#} in
+# characters. The limits are in bytes: two-byte letters must hit them at half
+# the character count.
+two_byte_letter=$(printf '\303\251')
+for variable in username password psk; do
+    case "$variable" in
+        username) name=VPN_USERNAME ;;
+        password) name=VPN_PASSWORD ;;
+        psk) name=VPN_PSK ;;
+    esac
+
+    new_case "$name of 127 two-byte letters and one ASCII byte under UTF-8"
+    locale=C.UTF-8
+    # shellcheck disable=SC2034 # read inside eval below
+    value="$(repeat x 127 | sed "s/x/$two_byte_letter/g")a"
+    eval "$variable=\$value"
+    run_startup
+    expect_ok
+    finish
+
+    new_case "$name of 128 two-byte letters under UTF-8"
+    locale=C.UTF-8
+    # shellcheck disable=SC2034 # read inside eval below
+    value=$(repeat x 128 | sed "s/x/$two_byte_letter/g")
+    eval "$variable=\$value"
+    run_startup
+    expect_rejected "$name" "$two_byte_letter$two_byte_letter$two_byte_letter"
+    [ "$(cat "$case_dir/stderr")" = "startup.sh: $name: is too long" ] || problem "unexpected stderr"
+    finish
+done
 
 # --- values that must be rejected ---
 
