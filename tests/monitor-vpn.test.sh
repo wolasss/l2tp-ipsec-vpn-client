@@ -176,6 +176,19 @@ malformed "octet over 255" 999.1.1.1
 malformed "three octets" 1.2.3
 malformed "five octets" 1.2.3.4.5
 malformed "leading zero" 01.2.3.4
+malformed "octet of 256" 1.2.3.256
+malformed "four-digit octet" 1.2.3.1000
+malformed "leading dot" .1.2.3.4
+malformed "trailing dot" 1.2.3.4.
+malformed "empty octet" 1..2.3
+
+# 7b. boundary octets that are valid: 0 and 255 are accepted and matched
+reset_records
+listing "          inet addr:10.0.255.0  P-t-P:10.0.0.1  Mask:255.255.255.255"
+run_monitor "up: octets 0 and 255" set 10.0.255.0
+[ "$(cat "$work/status")" != 2 ] || fail "rejected as malformed: $(cat "$work/stderr")"
+[ -f "$work/ifconfig.calls" ] || fail "ifconfig not called"
+expect_no_pkill
 
 # 8. embedded newlines
 newline_value=$(printf '192.168.42.1\nx')
