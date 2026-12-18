@@ -181,6 +181,48 @@ expect_line ipsec.conf '    right=vpn-1.example.com'
 expect_line xl2tpd.conf 'lns = vpn-1.example.com'
 finish
 
+# docker restart keeps the container's files, so the second start templates
+# files the first one already rewrote.
+new_case "second start over already templated files"
+run_startup
+expect_ok
+server='vpn-2.example.com'
+psk='SYNTHpsk16'
+username='SYNTHuser16'
+password='SYNTHpw16'
+run_startup
+expect_ok
+expect_line ipsec.conf '    right=vpn-2.example.com'
+expect_line xl2tpd.conf 'lns = vpn-2.example.com'
+expect_line options.l2tpd.client 'name "SYNTHuser16"'
+expect_line options.l2tpd.client 'password "SYNTHpw16"'
+expect_secrets ': PSK "SYNTHpsk16"'
+for file in ipsec.conf xl2tpd.conf options.l2tpd.client; do
+    [ "$(grep -Ec "$anchors" "$case_dir/etc/$file")" -eq "$(grep -Ec "$anchors" "$repo/$file")" ] \
+        || problem "$file: templated line count changed"
+done
+finish
+
+# The files holding secrets are rewritten in place: a restrictive mode set on
+# them survives, and the inode does not change.
+new_case "files keep their mode and inode"
+chmod 600 "$case_dir/etc/ipsec.secrets" "$case_dir/etc/options.l2tpd.client"
+chmod 640 "$case_dir/etc/ipsec.conf"
+# Inode and mode string, from ls because POSIX has no stat(1).
+inode_and_mode() {
+    for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+        # shellcheck disable=SC2012 # fixed file names; only the first two fields are read
+        ls -il "$case_dir/etc/$file" | awk -v file="$file" '{ print file, $1, $2 }'
+    done
+}
+inode_and_mode > "$case_dir/stat-before"
+run_startup
+expect_ok
+inode_and_mode > "$case_dir/stat-after"
+cmp -s "$case_dir/stat-before" "$case_dir/stat-after" || problem "mode or inode changed: $(diff "$case_dir/stat-before" "$case_dir/stat-after" | grep '^>' | tr '\n' ' ')"
+expect_line options.l2tpd.client 'password "mypass"'
+finish
+
 # --- length limits ---
 
 for variable in username password psk; do
