@@ -2,8 +2,9 @@
 # Drives startup.sh as a restarted container would see it: pluto's lock file
 # from the previous run may still be there. Stub ipsec and sleep go first on
 # PATH; the ipsec stub records whether the lock file exists when it is called
-# as `ipsec pluto`, and its `status` prints nothing, so startup.sh stops at its
-# SA check before it could reach xl2tpd.
+# as `ipsec pluto`, and its `status` prints only what a case put in
+# status.out (nothing by default). No case lists both SAs, so startup.sh
+# always stops at its SA check before it could reach xl2tpd.
 # Run: sh tests/startup-restart.test.sh   (exits non-zero on any failure)
 set -u
 
@@ -23,6 +24,9 @@ printf '%s\n' "\$*" >> "$work/ipsec.calls"
 if [ "\$1" = pluto ]; then
     if [ -e "$work/run/pluto.pid" ]; then echo present; else echo absent; fi > "$work/lock.seen"
 fi
+if [ "\$1" = status ] && [ -f "$work/status.out" ]; then
+    cat "$work/status.out"
+fi
 exit 0
 STUB
 cat > "$work/bin/sleep" <<STUB
@@ -35,7 +39,8 @@ export PATH
 
 reset_records() {
     rm -rf "${work:?}/ipsec.calls" "${work:?}/sleep.calls" "${work:?}/lock.seen" \
-        "${work:?}/run" "${work:?}/etc" "${work:?}/tmp" "${work:?}/stdout" "${work:?}/stderr"
+        "${work:?}/run" "${work:?}/etc" "${work:?}/tmp" "${work:?}/stdout" "${work:?}/stderr" \
+        "${work:?}/status.out"
 }
 
 # Preflight: the shell in use must run the stubs, not built-ins or real
@@ -121,6 +126,17 @@ run_startup "--template-only" --template-only
 [ -e "$work/run/pluto.pid" ] || fail "lock file removed"
 [ -f "$work/ipsec.calls" ] && fail "ipsec called: $(cat "$work/ipsec.calls")"
 [ "$status" = 0 ] || fail "exit status $status, want 0"
+
+# 5. a half-established tunnel is a failed start: both SAs must be listed
+reset_records
+printf '%s\n' '#1: "L2TP-PSK" STATE_MAIN_I4: ISAKMP SA established' > "$work/status.out"
+run_startup "ISAKMP SA only"
+expect_reached_pluto
+
+reset_records
+printf '%s\n' '#2: "L2TP-PSK" STATE_QUICK_I2: IPsec SA established' > "$work/status.out"
+run_startup "IPsec SA only"
+expect_reached_pluto
 
 if [ "$failures" -ne 0 ]; then
     echo "$failures failure(s)"
