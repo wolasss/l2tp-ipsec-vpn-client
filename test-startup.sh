@@ -302,5 +302,29 @@ done
 if grep -Fq SYNTHpw12 "$case_dir/stderr"; then problem "output contains the value"; fi
 finish
 
+# A missing anchor in any other template fails the run, names that file, and
+# leaves all four files as they were. Rows: <file>|<grep -v pattern>|<case name>
+while IFS='|' read -r template_file drop_pattern drop_name; do
+    new_case "$drop_name"
+    grep -v -- "$drop_pattern" "$repo/$template_file" > "$case_dir/etc/$template_file"
+    server='SYNTHsrv13.example.com'
+    username='SYNTHuser13'
+    run_startup
+    [ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+    for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+        cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+    done
+    [ "$(cat "$case_dir/stderr")" = "startup.sh: $case_dir/etc/$template_file: no line to template" ] \
+        || problem "stderr does not name $template_file"
+    if grep -Fq -e SYNTHsrv13 -e SYNTHuser13 "$case_dir/stderr" "$case_dir/stdout"; then
+        problem "output contains the value"
+    fi
+    finish
+done <<'MISSING'
+ipsec.conf|right=|ipsec.conf without a right= line
+xl2tpd.conf|^lns = |xl2tpd.conf without an lns line
+options.l2tpd.client|^name[[:space:]]|options file without a name line
+MISSING
+
 echo "test-startup.sh ($test_shell): $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
