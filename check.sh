@@ -27,7 +27,7 @@ else
     flag "shellcheck is not on PATH — install ShellCheck; the gate does not skip it"
 fi
 found=0
-for script in ./*.sh; do
+for script in ./*.sh ./tests/*.sh; do
     [ -f "$script" ] || continue
     found=1
     sh -n "$script" || flag "$script: syntax error"
@@ -84,5 +84,12 @@ xl2tpd.conf|lns =[[:space:]]
 options.l2tpd.client|^name[[:space:]]
 options.l2tpd.client|^password[[:space:]]
 ANCHORS
+
+echo "== tests"
+# Both suites use stub binaries and throwaway directories: no root, network or
+# Docker. Each runs even when the other failed, so one run shows both.
+sh ./test-startup.sh || flag "test-startup.sh failed (see above)"
+sh ./tests/monitor-vpn.test.sh || flag "tests/monitor-vpn.test.sh failed (see above)"
+[ "$failed" -eq 0 ] || exit 1
 
 echo "check.sh: OK"
