@@ -34,10 +34,12 @@ check_value() {
     return 0
 }
 
-# replace_line <file> <ERE> <line> <output>: copy file to output with every
-# line matching the ERE replaced by <line>, keeping its leading whitespace.
-# The line reaches awk through ENVIRON, so awk never parses it as code or
-# escapes. Fails when no line matched, instead of leaving a placeholder.
+# replace_line <file> <ERE> <line> <output> [<name>]: copy file to output with
+# every line matching the ERE replaced by <line>, keeping its leading
+# whitespace. The line reaches awk through ENVIRON, so awk never parses it as
+# code or escapes. Fails when no line matched, instead of leaving a
+# placeholder. <name> is the file the error names when <file> is a temporary
+# copy the user never sees.
 replace_line() {
     TEMPLATE_LINE="$3" awk -v pattern="$2" '
         $0 ~ pattern {
@@ -48,7 +50,7 @@ replace_line() {
         }
         { print }
         END { exit found ? 0 : 1 }
-    ' "$1" > "$4" || { echo "startup.sh: $1: no line to template" >&2; return 1; }
+    ' "$1" > "$4" || { echo "startup.sh: ${5:-$1}: no line to template" >&2; return 1; }
 }
 
 # pppd reads a double-quoted word with backslash escapes, so \ and " are
@@ -89,7 +91,7 @@ template_configs() {
         && printf ': PSK %s%s%s\n' "$psk_quote" "$VPN_PSK" "$psk_quote" > "$work_dir/ipsec.secrets" \
         && replace_line "$XL2TPD_CONF" '^lns = ' "lns = $VPN_SERVER_IPV4" "$work_dir/xl2tpd.conf" \
         && replace_line "$PPP_OPTIONS" '^name[[:space:]]' "name $(ppp_quote "$VPN_USERNAME")" "$work_dir/options.named" \
-        && replace_line "$work_dir/options.named" '^password[[:space:]]' "password $(ppp_quote "$VPN_PASSWORD")" "$work_dir/options.l2tpd.client"
+        && replace_line "$work_dir/options.named" '^password[[:space:]]' "password $(ppp_quote "$VPN_PASSWORD")" "$work_dir/options.l2tpd.client" "$PPP_OPTIONS"
     then
         # cat > keeps each target's mode and inode, as the old echo > did.
         cat "$work_dir/ipsec.conf" > "$IPSEC_CONF" \
