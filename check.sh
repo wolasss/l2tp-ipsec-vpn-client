@@ -32,10 +32,7 @@ for script in ./*.sh; do
     found=1
     sh -n "$script" || flag "$script: syntax error"
     if [ "$have_shellcheck" -eq 1 ]; then
-        # Severity is warning, not the default, only because startup.sh carries
-        # five SC2086 notes that separate queued work fixes. Drop this flag once
-        # that lands.
-        shellcheck --shell=sh --severity=warning "$script" || flag "$script: shellcheck findings (see above)"
+        shellcheck --shell=sh "$script" || flag "$script: shellcheck findings (see above)"
     fi
 done
 [ "$found" -eq 1 ] || flag "no *.sh files found"
