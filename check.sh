@@ -85,10 +85,17 @@ options.l2tpd.client|^password[[:space:]]
 ANCHORS
 
 echo "== tests"
-# Both suites use stub binaries and throwaway directories: no root, network or
-# Docker. Each runs even when the other failed, so one run shows both.
-sh ./test-startup.sh || flag "test-startup.sh failed (see above)"
-sh ./tests/monitor-vpn.test.sh || flag "tests/monitor-vpn.test.sh failed (see above)"
+# Every suite uses stub binaries and throwaway directories: no root, network or
+# Docker. Each runs even when another failed, so one run shows them all.
+# tests/*.test.sh is globbed so a new suite runs from its first commit instead
+# of waiting on a hand-kept list (tests/startup-restart.test.sh once did).
+found=0
+for suite in ./test-startup.sh ./tests/*.test.sh; do
+    [ -f "$suite" ] || continue
+    found=1
+    sh "$suite" || flag "$suite failed (see above)"
+done
+[ "$found" -eq 1 ] || flag "no test suites found"
 [ "$failed" -eq 0 ] || exit 1
 
 echo "check.sh: OK"
