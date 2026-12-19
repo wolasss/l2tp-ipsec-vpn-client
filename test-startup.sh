@@ -47,7 +47,9 @@ new_case() {
 }
 
 snapshot() {
-    cp "$case_dir/etc/"* "$case_dir/before/"
+    for file in "$case_dir/etc/"*; do
+        if [ -f "$file" ]; then cp -- "$file" "$case_dir/before/"; fi
+    done
 }
 
 run_startup() {
@@ -457,6 +459,38 @@ ipsec.conf|right=|ipsec.conf without a right= line
 xl2tpd.conf|^lns = |xl2tpd.conf without an lns line
 options.l2tpd.client|^name[[:space:]]|options file without a name line
 MISSING
+
+# A template that is missing (say, hidden by a volume mounted over its
+# directory) or is a directory fails the run with one line naming it as
+# unreadable, not as a file without the line, and writes nothing.
+for template_file in ipsec.conf xl2tpd.conf options.l2tpd.client; do
+    for broken in missing directory; do
+        new_case "$template_file $broken"
+        rm -- "$case_dir/etc/$template_file"
+        [ "$broken" = directory ] && mkdir -- "$case_dir/etc/$template_file"
+        server='SYNTHsrv14.example.com'
+        username='SYNTHuser14'
+        run_startup
+        [ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+        for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+            [ "$file" = "$template_file" ] && continue
+            cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+        done
+        if [ "$broken" = missing ]; then
+            [ ! -e "$case_dir/etc/$template_file" ] || problem "$template_file was created"
+        else
+            if [ ! -d "$case_dir/etc/$template_file" ] || [ -n "$(ls -A "$case_dir/etc/$template_file")" ]; then
+                problem "$template_file directory changed"
+            fi
+        fi
+        [ "$(cat "$case_dir/stderr")" = "startup.sh: $case_dir/etc/$template_file: cannot be read" ] \
+            || problem "stderr is not one line naming $template_file as unreadable"
+        if grep -Fq -e SYNTHsrv14 -e SYNTHuser14 "$case_dir/stderr" "$case_dir/stdout"; then
+            problem "output contains the value"
+        fi
+        finish
+    done
+done
 
 echo "test-startup.sh ($test_shell): $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
