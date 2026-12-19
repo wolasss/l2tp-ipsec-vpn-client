@@ -62,7 +62,9 @@ EOF
     copy_count=$((copy_count + 1))
 done < Dockerfile
 [ "$copy_count" -gt 0 ] || fail "Dockerfile: no COPY lines found"
-for required in startup.sh monitor-vpn.sh; do
+# The image runs these: CMD starts startup.sh, which starts monitor-vpn.sh,
+# and HEALTHCHECK runs healthcheck.sh. A missing one only shows up at runtime.
+for required in startup.sh monitor-vpn.sh healthcheck.sh; do
     case "$copied" in
         *" $required "*) ;;
         *) fail "Dockerfile: $required is not copied into the image" ;;
