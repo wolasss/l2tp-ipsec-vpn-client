@@ -197,6 +197,21 @@ two_line_value=$(printf '192.168.42.1\nsecond-line-text-91d2')
 malformed "two lines" "$two_line_value"
 grep -q second-line-text-91d2 "$work/stderr" && fail "stderr contains the second line"
 
+# 9. an address with a space, tab or carriage return around it is refused,
+# not trimmed: a stray space in an env file must not silently monitor anyway
+tab_after=$(printf '192.168.42.1\t')
+cr_after=$(printf '192.168.42.1\r')
+malformed "leading space" ' 192.168.42.1'
+malformed "trailing space" '192.168.42.1 '
+malformed "trailing tab" "$tab_after"
+malformed "trailing carriage return" "$cr_after"
+
+# 10. glob, regex and option-like values are refused before ifconfig runs,
+# so none of them can reach grep as a pattern or an option
+for value in '*' '.*' '[0-9]*' '192.168.42.?' '192.168.42.*' '-e' '--help'; do
+    malformed "pattern-like '$value'" "$value"
+done
+
 if [ "$failures" -ne 0 ]; then
     echo "$failures failure(s)"
     exit 1
