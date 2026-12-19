@@ -1,6 +1,7 @@
 #!/bin/sh
 # Drives healthcheck.sh with a stub ifconfig first on PATH. The stub prints
-# $work/listing and exits with the status in $work/ifconfig.status.
+# $work/listing, writes $work/ifconfig.stderr to stderr, and exits with the
+# status in $work/ifconfig.status.
 # Run: sh tests/healthcheck.test.sh   (exits non-zero on any failure)
 # Another shell for the healthcheck itself: HEALTHCHECK_SH='busybox ash'
 set -u
@@ -18,6 +19,7 @@ cat > "$work/bin/ifconfig" <<STUB
 #!/bin/sh
 echo called >> "$work/ifconfig.calls"
 [ -f "$work/listing" ] && cat "$work/listing"
+[ -f "$work/ifconfig.stderr" ] && cat "$work/ifconfig.stderr" >&2
 exit "\$(cat "$work/ifconfig.status" 2>/dev/null || echo 0)"
 STUB
 chmod +x "$work/bin/ifconfig"
@@ -26,7 +28,7 @@ export PATH
 
 reset_records() {
     rm -f "$work/ifconfig.calls" "$work/listing" "$work/ifconfig.status" \
-        "$work/stdout" "$work/stderr" "$work/status"
+        "$work/ifconfig.stderr" "$work/stdout" "$work/stderr" "$work/status"
 }
 
 # Preflight: the shell under test must run the stub, not a built-in applet.
@@ -194,7 +196,32 @@ for value in '' '   ' "$tab_only"; do
     nogateway "blank '$value', no ppp" set "$value" 1 "$UNHEALTHY_PPP" "$ETH0_1" "$ETH0_2"
 done
 
-# 9. ifconfig failing or missing
+# 9. gateway set: any interface carrying it counts, not only ppp*
+gateway "on eth0, no ppp interface" 192.0.2.50 0 "$HEALTHY_GATEWAY" \
+    "$ETH0_1" "$ETH0_2" "$LO_1" "$LO_2"
+gateway "ppp0 up, gateway elsewhere and absent" 192.168.42.99 1 "$UNHEALTHY_GATEWAY" \
+    "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3" "$ETH0_1" "$ETH0_2"
+
+# 10. ifconfig warnings on stderr never reach the check's output; the
+# listing on stdout still decides
+for mode in unset set; do
+    reset_records
+    listing "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_2" "$PPP0_BUSYBOX_3"
+    printf '%s\n' "ifconfig: warning: stub-stderr-4e7b" > "$work/ifconfig.stderr"
+    run_check "ifconfig warns on stderr ($mode)" "$mode" 192.168.42.1
+    if [ "$mode" = unset ]; then
+        expect 0 "$HEALTHY_PPP"
+    else
+        expect 0 "$HEALTHY_GATEWAY"
+    fi
+    reset_records
+    printf '%s\n' "ifconfig: error: stub-stderr-4e7b" > "$work/ifconfig.stderr"
+    echo 1 > "$work/ifconfig.status"
+    run_check "ifconfig fails with a message ($mode)" "$mode" 192.168.42.1
+    expect 1 "$UNHEALTHY_IFCONFIG"
+done
+
+# 11. ifconfig failing or missing
 for mode in unset set; do
     reset_records; echo 1 > "$work/ifconfig.status"
     run_check "ifconfig exits 1, no output ($mode)" "$mode" 192.168.42.1
