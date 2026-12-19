@@ -91,7 +91,7 @@ expect_reached_pluto() {
         || fail "lock file seen by 'ipsec pluto': '$(cat "$work/lock.seen" 2>/dev/null)', want 'absent'"
     [ -e "$work/run/pluto.pid" ] && fail "lock file still present afterwards"
     calls=$(grep -E '^(pluto|auto) ' "$work/ipsec.calls" 2>/dev/null | tr '\n' '|')
-    [ "$calls" = "pluto --stderrlog --config /etc/ipsec.conf|auto --up L2TP-PSK|" ] \
+    [ "$calls" = "pluto --stderrlog --config $IPSEC_CONF|auto --up L2TP-PSK|" ] \
         || fail "ipsec calls: '$calls'"
     [ "$status" = 1 ] || fail "exit status $status, want 1"
     grep -q "IPSEC connection couldn't be established" "$work/stdout" \

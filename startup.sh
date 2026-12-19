@@ -4,7 +4,8 @@
 # Values are data only: they never become part of a sed program or an
 # unquoted word, and they are never printed. Every check runs before any
 # file is written, so a rejected value leaves all four files as they were.
-# The paths are overridable so test-startup.sh can run this outside the image.
+# The paths are overridable so test-startup.sh can run this outside the image;
+# pluto and xl2tpd are started on the same files that were templated.
 IPSEC_CONF="${IPSEC_CONF:-/etc/ipsec.conf}"
 IPSEC_SECRETS="${IPSEC_SECRETS:-/etc/ipsec.secrets}"
 XL2TPD_CONF="${XL2TPD_CONF:-/etc/xl2tpd/xl2tpd.conf}"
@@ -119,7 +120,7 @@ template_configs || exit 1
 ipsec initnss
 sleep 1
 rm -f -- "$PLUTO_LOCK_FILE"
-ipsec pluto --stderrlog --config /etc/ipsec.conf
+ipsec pluto --stderrlog --config "$IPSEC_CONF"
 sleep 5
 ipsec auto --up L2TP-PSK
 
@@ -134,4 +135,4 @@ fi
 ) &
 
 # startup xl2tpd ppp daemon then send it a connect command
-exec /usr/sbin/xl2tpd -p /var/run/xl2tpd.pid -c /etc/xl2tpd/xl2tpd.conf -C /var/run/xl2tpd/l2tp-control -D
+exec /usr/sbin/xl2tpd -p /var/run/xl2tpd.pid -c "$XL2TPD_CONF" -C /var/run/xl2tpd/l2tp-control -D
