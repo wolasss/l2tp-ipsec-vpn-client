@@ -458,5 +458,24 @@ xl2tpd.conf|^lns = |xl2tpd.conf without an lns line
 options.l2tpd.client|^name[[:space:]]|options file without a name line
 MISSING
 
+# A target the container cannot write, such as a read-only mount, fails the
+# start instead of letting ipsec run on the old file. Root ignores the mode,
+# so the case only means something for another user.
+if [ "$(id -u)" -eq 0 ]; then
+    echo "skip ipsec.secrets not writable (running as root)"
+else
+    new_case "ipsec.secrets not writable"
+    chmod 444 "$case_dir/etc/ipsec.secrets"
+    psk='SYNTHpsk14'
+    run_startup
+    [ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+    cmp -s "$case_dir/before/ipsec.secrets" "$case_dir/etc/ipsec.secrets" || problem "ipsec.secrets changed"
+    [ -s "$case_dir/stderr" ] || problem "nothing on stderr"
+    if grep -Fq SYNTHpsk14 "$case_dir/stderr" "$case_dir/stdout"; then
+        problem "output contains the value"
+    fi
+    finish
+fi
+
 echo "test-startup.sh ($test_shell): $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
