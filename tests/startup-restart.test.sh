@@ -138,6 +138,27 @@ printf '%s\n' '#2: "L2TP-PSK" STATE_QUICK_I2: IPsec SA established' > "$work/sta
 run_startup "IPsec SA only"
 expect_reached_pluto
 
+# 6. a rejected value stops a full start before the VPN: ipsec never runs,
+# nothing sleeps, the config files and the old lock file stay as they were
+reset_records
+mkdir -p "$work/run"
+: > "$work/run/pluto.pid"
+VPN_PSK=""
+run_startup "rejected value on a full start"
+VPN_PSK="sentinel-psk-5e2d"
+[ "$status" = 1 ] || fail "exit status $status, want 1"
+[ -f "$work/ipsec.calls" ] && fail "ipsec called: $(cat "$work/ipsec.calls")"
+[ -f "$work/sleep.calls" ] && fail "sleep called"
+[ -e "$work/run/pluto.pid" ] || fail "lock file removed"
+for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+    cmp -s "$repo/$file" "$work/etc/$file" || fail "$file changed"
+done
+[ "$(cat "$work/stderr")" = "startup.sh: VPN_PSK: must be set and non-empty" ] \
+    || fail "unexpected stderr: $(cat "$work/stderr")"
+[ -s "$work/stdout" ] && fail "stdout not empty: $(cat "$work/stdout")"
+grep -Fq -e sentinel-username-a71c -e sentinel-password-0b98 "$work/stdout" "$work/stderr" \
+    && fail "output contains a credential"
+
 if [ "$failures" -ne 0 ]; then
     echo "$failures failure(s)"
     exit 1
