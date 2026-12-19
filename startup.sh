@@ -43,8 +43,13 @@ check_value() {
 # whitespace. The line reaches awk through ENVIRON, so awk never parses it as
 # code or escapes. Fails when no line matched, instead of leaving a
 # placeholder. <name> is the file the error names when <file> is a temporary
-# copy the user never sees.
+# copy the user never sees. A file that is missing or not readable, such as a
+# volume mounted over /etc/xl2tpd, is named as such, not as one without the line.
 replace_line() {
+    if [ ! -f "$1" ] || [ ! -r "$1" ]; then
+        echo "startup.sh: ${5:-$1}: cannot be read" >&2
+        return 1
+    fi
     TEMPLATE_LINE="$3" awk -v pattern="$2" '
         $0 ~ pattern {
             match($0, /^[[:space:]]*/)
