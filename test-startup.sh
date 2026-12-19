@@ -458,5 +458,33 @@ xl2tpd.conf|^lns = |xl2tpd.conf without an lns line
 options.l2tpd.client|^name[[:space:]]|options file without a name line
 MISSING
 
+# docker stop sends TERM. Killed while templating, startup.sh removes its
+# temporary directory, exits 1, and leaves all four files as they were. A stub
+# awk, first on PATH, sends the TERM from inside the first replace_line.
+new_case "TERM while templating"
+mkdir "$case_dir/bin"
+cat > "$case_dir/bin/awk" <<STUB
+#!/bin/sh
+: > '$case_dir/awk-ran'
+kill -TERM "\$PPID"
+exit 1
+STUB
+chmod +x "$case_dir/bin/awk"
+saved_path=$PATH
+PATH="$case_dir/bin:$PATH"
+run_startup
+PATH=$saved_path
+# A busybox built with preferred applets runs its own awk, never the stub:
+# nothing was signalled, so the case is skipped there rather than failed.
+if [ -e "$case_dir/awk-ran" ]; then
+    [ "$status" -eq 1 ] || problem "exit $status, expected 1"
+    for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+        cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+    done
+    finish
+else
+    echo "skip $case_name (the shell under test runs a built-in awk, not the stub)"
+fi
+
 echo "test-startup.sh ($test_shell): $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
