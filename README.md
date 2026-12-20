@@ -54,7 +54,8 @@ Build the image from the repository root:
 All four are required. No value may contain a line break. `VPN_PSK` may not
 contain both `"` and `'`. Username, password and PSK are at most 255 bytes.
 `VPN_SERVER_IPV4` takes an IPv4 address or a hostname (letters, digits, `.`
-and `-`) of at most 99 bytes. The container exits at startup if a value breaks
+and `-`) of at most 99 bytes. No dot-separated part may be empty or start or
+end with `-`; one trailing `.` is allowed. The container exits at startup if a value breaks
 one of these rules, naming the variable but never printing its value.
 
 Now run it (you can daemonize of course after debugging):

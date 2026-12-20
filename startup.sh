@@ -76,9 +76,11 @@ template_configs() {
 
     # An IPv4 address or a hostname; libreswan's right= and xl2tpd's lns
     # take either. Letters are listed, not ranged, so the locale cannot
-    # widen the set.
+    # widen the set. A dot-separated part may not be empty or start or end
+    # with a dash (a typo such as "vpn..example.com" otherwise only fails
+    # later, inside pluto); one trailing dot, as in an FQDN, is allowed.
     case "$VPN_SERVER_IPV4" in
-        *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-]*|[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
+        *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-]*|[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*|*..*|*.-*|*-.*|*-)
             reject VPN_SERVER_IPV4 "must be an IPv4 address or hostname"; return 1 ;;
     esac
 
