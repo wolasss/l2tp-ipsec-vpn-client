@@ -94,8 +94,10 @@ expect_reached_pluto() {
     [ "$calls" = "pluto --stderrlog --config /etc/ipsec.conf|auto --up L2TP-PSK|" ] \
         || fail "ipsec calls: '$calls'"
     [ "$status" = 1 ] || fail "exit status $status, want 1"
-    grep -q "IPSEC connection couldn't be established" "$work/stdout" \
-        || fail "stdout lacks the SA-check message: $(cat "$work/stdout")"
+    [ "$(cat "$work/stderr")" = "startup.sh: the IPsec connection could not be established" ] \
+        || fail "stderr is not the one SA-check line: $(cat "$work/stderr")"
+    grep -q "could not be established" "$work/stdout" \
+        && fail "SA-check message on stdout: $(cat "$work/stdout")"
 }
 
 # 1. lock file left by a previous run
@@ -110,13 +112,11 @@ reset_records
 mkdir -p "$work/run"
 run_startup "first start, no lock file"
 expect_reached_pluto
-[ -s "$work/stderr" ] && fail "stderr not empty: $(cat "$work/stderr")"
 
 # 3. run directory missing
 reset_records
 run_startup "run directory missing"
 expect_reached_pluto
-[ -s "$work/stderr" ] && fail "stderr not empty: $(cat "$work/stderr")"
 
 # 4. --template-only leaves an existing lock file alone
 reset_records
@@ -137,6 +137,27 @@ reset_records
 printf '%s\n' '#2: "L2TP-PSK" STATE_QUICK_I2: IPsec SA established' > "$work/status.out"
 run_startup "IPsec SA only"
 expect_reached_pluto
+
+# 6. a rejected value stops a full start before the VPN: ipsec never runs,
+# nothing sleeps, the config files and the old lock file stay as they were
+reset_records
+mkdir -p "$work/run"
+: > "$work/run/pluto.pid"
+VPN_PSK=""
+run_startup "rejected value on a full start"
+VPN_PSK="sentinel-psk-5e2d"
+[ "$status" = 1 ] || fail "exit status $status, want 1"
+[ -f "$work/ipsec.calls" ] && fail "ipsec called: $(cat "$work/ipsec.calls")"
+[ -f "$work/sleep.calls" ] && fail "sleep called"
+[ -e "$work/run/pluto.pid" ] || fail "lock file removed"
+for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+    cmp -s "$repo/$file" "$work/etc/$file" || fail "$file changed"
+done
+[ "$(cat "$work/stderr")" = "startup.sh: VPN_PSK: must be set and non-empty" ] \
+    || fail "unexpected stderr: $(cat "$work/stderr")"
+[ -s "$work/stdout" ] && fail "stdout not empty: $(cat "$work/stdout")"
+grep -Fq -e sentinel-username-a71c -e sentinel-password-0b98 "$work/stdout" "$work/stderr" \
+    && fail "output contains a credential"
 
 if [ "$failures" -ne 0 ]; then
     echo "$failures failure(s)"
