@@ -122,12 +122,12 @@ silent() {
     expect_no_pkill
 }
 
-# Malformed value: one stderr line naming the variable, non-zero exit,
+# Malformed value: one stderr line naming the variable, exit 2,
 # nothing called, no other variable printed.
 malformed() {
     reset_records
     run_monitor "malformed: $1" set "$2"
-    [ "$(cat "$work/status")" != 0 ] || fail "exit status 0, want non-zero"
+    [ "$(cat "$work/status")" = 2 ] || fail "exit status $(cat "$work/status"), want 2"
     grep -q VPN_LOCAL_GATEWAY "$work/stderr" || fail "stderr does not name VPN_LOCAL_GATEWAY: $(cat "$work/stderr")"
     [ "$(wc -l < "$work/stderr" | tr -d ' ')" = 1 ] || fail "stderr is not one line: $(cat "$work/stderr")"
     for sentinel in "$VPN_PSK" "$VPN_PASSWORD" "$VPN_USERNAME"; do
@@ -182,6 +182,7 @@ down "interface named as the gateway" "192.168.42.1  Link encap:Ethernet  HWaddr
 silent unset
 silent set ''
 silent set '   '
+silent set "$(printf '\t')"
 
 # 7. malformed values
 malformed "with a space" '192.168.42.1 x'
@@ -226,6 +227,22 @@ run_monitor "loop: down for three passes, pkill finds nothing" set 192.168.42.1
 [ "$(cat "$work/pkill.calls" 2>/dev/null)" = "$(printf 'xl2tpd\nxl2tpd\nxl2tpd')" ] \
     || fail "pkill calls '$(cat "$work/pkill.calls" 2>/dev/null)', want xl2tpd three times"
 [ "$(wc -l < "$work/sleep.calls" | tr -d ' ')" = 3 ] || fail "sleep called $(wc -l < "$work/sleep.calls" | tr -d ' ') times, want 3"
+
+# 10. what the one stderr line says: a printable value is quoted back so the
+# operator sees the typo; a value with any control character is not echoed,
+# so a carriage return or tab cannot rewrite or hide part of the line.
+INVALID_MESSAGE="monitor-vpn.sh: VPN_LOCAL_GATEWAY is not a dotted IPv4 address (four octets, 0-255)"
+malformed "printable value quoted back" 192.168.42.x
+[ "$(cat "$work/stderr")" = "$INVALID_MESSAGE: '192.168.42.x'" ] \
+    || fail "stderr '$(cat "$work/stderr")', want the value quoted back"
+cr_value=$(printf '192.168.42.1\rspoofed-text-5e07')
+tab_value=$(printf '192.168.42.1\tspoofed-text-5e07')
+newline_value=$(printf '192.168.42.1\nspoofed-text-5e07')
+for value in "$cr_value" "$tab_value" "$newline_value"; do
+    malformed "control character not echoed" "$value"
+    [ "$(cat "$work/stderr")" = "$INVALID_MESSAGE; the value contains control characters" ] \
+        || fail "stderr '$(cat "$work/stderr")', want the control-character message"
+done
 
 if [ "$failures" -ne 0 ]; then
     echo "$failures failure(s)"
