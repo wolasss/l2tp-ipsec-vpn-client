@@ -244,6 +244,21 @@ for value in "$cr_value" "$tab_value" "$newline_value"; do
         || fail "stderr '$(cat "$work/stderr")', want the control-character message"
 done
 
+# 11. an address with a space, tab or carriage return around it is refused,
+# not trimmed: a stray space in an env file must not silently monitor anyway
+tab_after=$(printf '192.168.42.1\t')
+cr_after=$(printf '192.168.42.1\r')
+malformed "leading space" ' 192.168.42.1'
+malformed "trailing space" '192.168.42.1 '
+malformed "trailing tab" "$tab_after"
+malformed "trailing carriage return" "$cr_after"
+
+# 12. glob, regex and option-like values are refused before ifconfig runs,
+# so none of them can reach grep as a pattern or an option
+for value in '*' '.*' '[0-9]*' '192.168.42.?' '192.168.42.*' '-e' '--help'; do
+    malformed "pattern-like '$value'" "$value"
+done
+
 if [ "$failures" -ne 0 ]; then
     echo "$failures failure(s)"
     exit 1
