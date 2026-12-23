@@ -139,6 +139,14 @@ up "ppp0      Link encap:Point-to-Point Protocol" \
    "          inet addr:192.168.42.1  P-t-P:10.0.0.1  Mask:255.255.255.255" \
    "          UP POINTOPOINT RUNNING NOARP MULTICAST  MTU:1400  Metric:1"
 
+# 1b. net-tools layout: "inet A  netmask M  destination D", header "ppp0: flags=..."
+up "ppp0: flags=4305<UP,POINTOPOINT,RUNNING,NOARP,MULTICAST>  mtu 1400" \
+   "        inet 192.168.42.1  netmask 255.255.255.255  destination 10.0.0.1"
+up "ppp0: flags=4305<UP,POINTOPOINT,RUNNING,NOARP,MULTICAST>  mtu 1400" \
+   "        inet 10.0.0.1  netmask 255.255.255.255  destination 192.168.42.1"
+down "net-tools 192.168.42.10" "eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500" \
+   "        inet 192.168.42.10  netmask 255.255.255.0  broadcast 192.168.42.255"
+
 # 2. longer address only
 down "192.168.42.10" "          inet addr:192.168.42.10  Bcast:192.168.42.255  Mask:255.255.255.0"
 
