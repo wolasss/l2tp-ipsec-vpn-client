@@ -551,5 +551,24 @@ for template_file in ipsec.conf xl2tpd.conf options.l2tpd.client; do
     done
 done
 
+# With no temporary directory to stage in, the run fails before writing
+# anything, says why, and prints no value.
+new_case "TMPDIR that does not exist"
+rmdir "$case_dir/tmp"
+psk='SYNTHpsk17'
+password='SYNTHpw17'
+run_startup
+mkdir "$case_dir/tmp"
+[ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+    cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+done
+grep -Fxq "startup.sh: cannot create a temporary directory" "$case_dir/stderr" \
+    || problem "stderr does not say the temporary directory could not be created"
+if grep -Fq -e SYNTHpsk17 -e SYNTHpw17 "$case_dir/stderr" "$case_dir/stdout"; then
+    problem "output contains the value"
+fi
+finish
+
 echo "test-startup.sh ($test_shell): $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
