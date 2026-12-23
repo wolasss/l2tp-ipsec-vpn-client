@@ -69,7 +69,8 @@ Now run it (you can daemonize of course after debugging):
                -e VPN_LOCAL_GATEWAY \
                   l2tp-ipsec-vpn-client
 
-The upstream `ubergarm/l2tp-ipsec-vpn-client` image does not include the two optional variables, so build locally to use them.
+The upstream `ubergarm/l2tp-ipsec-vpn-client` image does not include the two optional variables, so build locally or use this fork's
+[`wolasss/l2tp-ipsec-vpn-client`](https://hub.docker.com/r/wolasss/l2tp-ipsec-vpn-client) image to use them.
 
 ## Health
 The image has a Docker health check, so `docker ps` shows the container as
@@ -126,6 +127,16 @@ docker pull ubergarm/l2tp-ipsec-vpn-client:strongswan
 
 ## Development
 Run `./check.sh` from the repository root before sending a change. It runs ShellCheck over every script, checks the Dockerfile and config templates, and runs every test suite (`test-startup.sh` and each `tests/*.test.sh`). It needs `sh` and [ShellCheck](https://www.shellcheck.net/) on `PATH`, and fails if ShellCheck is missing. No network, Docker or root needed.
+
+## Releasing
+Push a `vX.Y.Z` tag on an up-to-date `master` to publish `wolasss/l2tp-ipsec-vpn-client` as `X.Y.Z` and `latest`:
+
+    git tag v1.0.0
+    git push origin v1.0.0
+
+One-time setup: create a Docker Hub access token with Read & Write permission and store it as the repository secret `DOCKERHUB_TOKEN`:
+
+    gh secret set DOCKERHUB_TOKEN --repo wolasss/l2tp-ipsec-vpn-client
 
 ## TODO
 - [x] `ipsec` connection works
