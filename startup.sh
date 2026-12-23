@@ -43,8 +43,13 @@ check_value() {
 # whitespace. The line reaches awk through ENVIRON, so awk never parses it as
 # code or escapes. Fails when no line matched, instead of leaving a
 # placeholder. <name> is the file the error names when <file> is a temporary
-# copy the user never sees.
+# copy the user never sees. A file that is missing or not readable, such as a
+# volume mounted over /etc/xl2tpd, is named as such, not as one without the line.
 replace_line() {
+    if [ ! -f "$1" ] || [ ! -r "$1" ]; then
+        echo "startup.sh: ${5:-$1}: cannot be read" >&2
+        return 1
+    fi
     TEMPLATE_LINE="$3" awk -v pattern="$2" '
         $0 ~ pattern {
             match($0, /^[[:space:]]*/)
@@ -71,9 +76,11 @@ template_configs() {
 
     # An IPv4 address or a hostname; libreswan's right= and xl2tpd's lns
     # take either. Letters are listed, not ranged, so the locale cannot
-    # widen the set.
+    # widen the set. A dot-separated part may not be empty or start or end
+    # with a dash (a typo such as "vpn..example.com" otherwise only fails
+    # later, inside pluto); one trailing dot, as in an FQDN, is allowed.
     case "$VPN_SERVER_IPV4" in
-        *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-]*|[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
+        *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-]*|[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*|*..*|*.-*|*-.*|*-)
             reject VPN_SERVER_IPV4 "must be an IPv4 address or hostname"; return 1 ;;
     esac
 
@@ -125,13 +132,43 @@ ipsec auto --up L2TP-PSK
 
 if ! (ipsec status | grep 'ISAKMP SA established' && ipsec status | grep 'IPsec SA established')
     then
-        echo "IPSEC connection couldn't be established. "
+        echo "startup.sh: the IPsec connection could not be established" >&2
         exit 1
 fi
 
+# Overridable so tests/startup-connect.test.sh can run this outside the image.
+XL2TPD_CONTROL="${XL2TPD_CONTROL:-/var/run/xl2tpd/l2tp-control}"
+MONITOR_SCRIPT="${MONITOR_SCRIPT:-/monitor-vpn.sh}"
+HEALTHCHECK_SCRIPT="${HEALTHCHECK_SCRIPT:-/healthcheck.sh}"
+XL2TPD_BIN="${XL2TPD_BIN:-/usr/sbin/xl2tpd}"
+# VPN_CMD_ON_CONNECTED waits for the tunnel: one check, then one every
+# interval until the limit (seconds) has passed.
+TUNNEL_CHECK_INTERVAL=5
+TUNNEL_CHECK_LIMIT=60
+
 (
-    sleep 25 && echo "c myVPN" > /var/run/xl2tpd/l2tp-control && sleep 15 && (/monitor-vpn.sh start &) && sleep 2 && eval "$VPN_CMD_ON_CONNECTED"
+    sleep 25
+    echo "c myVPN" > "$XL2TPD_CONTROL" || exit 1
+    sleep 15
+    ("$MONITOR_SCRIPT" start &)
+    sleep 2
+    case "${VPN_CMD_ON_CONNECTED:-}" in
+        *[![:space:]]*) ;;
+        *) exit 0 ;;
+    esac
+    # healthcheck.sh is the one definition of "the tunnel is up". The skip
+    # line is fixed text: the command and the VPN_* values can carry secrets.
+    waited=0
+    until "$HEALTHCHECK_SCRIPT" >/dev/null 2>&1; do
+        if [ "$waited" -ge "$TUNNEL_CHECK_LIMIT" ]; then
+            echo "startup.sh: the tunnel did not come up; VPN_CMD_ON_CONNECTED was skipped" >&2
+            exit 0
+        fi
+        sleep "$TUNNEL_CHECK_INTERVAL"
+        waited=$((waited + TUNNEL_CHECK_INTERVAL))
+    done
+    eval "$VPN_CMD_ON_CONNECTED"
 ) &
 
 # startup xl2tpd ppp daemon then send it a connect command
-exec /usr/sbin/xl2tpd -p /var/run/xl2tpd.pid -c /etc/xl2tpd/xl2tpd.conf -C /var/run/xl2tpd/l2tp-control -D
+exec "$XL2TPD_BIN" -p /var/run/xl2tpd.pid -c /etc/xl2tpd/xl2tpd.conf -C "$XL2TPD_CONTROL" -D
