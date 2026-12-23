@@ -94,8 +94,10 @@ expect_reached_pluto() {
     [ "$calls" = "pluto --stderrlog --config /etc/ipsec.conf|auto --up L2TP-PSK|" ] \
         || fail "ipsec calls: '$calls'"
     [ "$status" = 1 ] || fail "exit status $status, want 1"
-    grep -q "IPSEC connection couldn't be established" "$work/stdout" \
-        || fail "stdout lacks the SA-check message: $(cat "$work/stdout")"
+    [ "$(cat "$work/stderr")" = "startup.sh: the IPsec connection could not be established" ] \
+        || fail "stderr is not the one SA-check line: $(cat "$work/stderr")"
+    grep -q "could not be established" "$work/stdout" \
+        && fail "SA-check message on stdout: $(cat "$work/stdout")"
 }
 
 # 1. lock file left by a previous run
@@ -110,13 +112,11 @@ reset_records
 mkdir -p "$work/run"
 run_startup "first start, no lock file"
 expect_reached_pluto
-[ -s "$work/stderr" ] && fail "stderr not empty: $(cat "$work/stderr")"
 
 # 3. run directory missing
 reset_records
 run_startup "run directory missing"
 expect_reached_pluto
-[ -s "$work/stderr" ] && fail "stderr not empty: $(cat "$work/stderr")"
 
 # 4. --template-only leaves an existing lock file alone
 reset_records

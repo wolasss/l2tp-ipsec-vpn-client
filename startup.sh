@@ -130,7 +130,7 @@ ipsec auto --up L2TP-PSK
 
 if ! (ipsec status | grep 'ISAKMP SA established' && ipsec status | grep 'IPsec SA established')
     then
-        echo "IPSEC connection couldn't be established. "
+        echo "startup.sh: the IPsec connection could not be established" >&2
         exit 1
 fi
 
