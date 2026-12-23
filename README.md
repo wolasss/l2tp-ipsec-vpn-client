@@ -144,6 +144,8 @@ Push a `vX.Y.Z` tag on an up-to-date `master` to publish `wolasss/l2tp-ipsec-vpn
     git tag vX.Y.Z
     git push origin vX.Y.Z
 
+A `vX.Y.Z-rc.N` tag publishes only `X.Y.Z-rc.N` and leaves `latest` alone.
+
 One-time setup: create a Docker Hub access token with Read & Write permission and store it as the repository secret `DOCKERHUB_TOKEN`:
 
     gh secret set DOCKERHUB_TOKEN --repo wolasss/l2tp-ipsec-vpn-client
