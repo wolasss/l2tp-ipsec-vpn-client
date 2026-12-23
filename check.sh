@@ -86,6 +86,20 @@ options.l2tpd.client|^name[[:space:]]
 options.l2tpd.client|^password[[:space:]]
 ANCHORS
 
+echo "== copied helpers"
+# healthcheck.sh carries its own copy of monitor-vpn.sh's valid_ipv4, because
+# sourcing monitor-vpn.sh would run its kill loop. The two must accept the same
+# values, so the copies must stay identical, from `valid_ipv4() {` to `}`.
+extract_function() {
+    sed -n "/^$1() {\$/,/^}\$/p" "$2"
+}
+monitor_copy=$(extract_function valid_ipv4 monitor-vpn.sh)
+health_copy=$(extract_function valid_ipv4 healthcheck.sh)
+[ -n "$monitor_copy" ] || fail "monitor-vpn.sh: no valid_ipv4() function found"
+[ -n "$health_copy" ] || fail "healthcheck.sh: no valid_ipv4() function found"
+[ "$monitor_copy" = "$health_copy" ] \
+    || fail "valid_ipv4() differs between monitor-vpn.sh and healthcheck.sh; change both together"
+
 echo "== tests"
 # Every suite uses throwaway directories, and stub binaries where it needs them:
 # no root, network or Docker. Each runs even when another failed, so one run shows them all.
