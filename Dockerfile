@@ -2,7 +2,9 @@ FROM alpine:3.23
 
 ENV LANG C.UTF-8
 
+# The base image lags behind Alpine's security fixes, so --pull alone is not enough.
 RUN set -x && \
+    apk upgrade --no-cache && \
     apk add --no-cache \
               openrc \
               libreswan~5.3 \
