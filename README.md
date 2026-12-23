@@ -6,7 +6,7 @@ A tiny Alpine based docker image to quickly setup an L2TP over IPsec VPN client 
 
 ## Fork changes
 
-1. libreswan version 3.29 instead of buggy 3.32 (cannot establish connection to some vpns on 3.32 - known bug)
+1. libreswan 5.3 on a supported Alpine release. It cannot connect to VPN servers that only offer the weak `modp1024` (DH group 2) key exchange; for those, use the `1.0.0` image (libreswan 3.29)
 2. optional command run shortly after the connection is requested (`VPN_CMD_ON_CONNECTED`)
 3. optional connection monitoring that stops the container when the tunnel's local address is gone (`VPN_LOCAL_GATEWAY`)
 

@@ -126,7 +126,7 @@ sleep 1
 rm -f -- "$PLUTO_LOCK_FILE"
 ipsec pluto --stderrlog --config /etc/ipsec.conf
 sleep 5
-ipsec auto --up L2TP-PSK
+ipsec up L2TP-PSK
 
 if ! (ipsec status | grep 'ISAKMP SA established' && ipsec status | grep 'IPsec SA established')
     then
