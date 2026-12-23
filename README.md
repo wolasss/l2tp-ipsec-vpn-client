@@ -35,7 +35,7 @@ The container reads these environment variables:
 | `VPN_CMD_ON_CONNECTED` | no | a shell command run once inside the container, once the tunnel is up: checked about 17 seconds after the L2TP connection is requested, then every 5 seconds for up to 60 seconds. If the tunnel does not come up it is not run, and one line on stderr says it was skipped, unless `VPN_LOCAL_GATEWAY` monitoring has already stopped the container | `ip route add 192.168.42.0/24 dev ppp0` | nothing runs |
 | `VPN_LOCAL_GATEWAY` | no | the tunnel's local address; the container checks every 45 seconds that an interface carries it and stops itself when it is gone, so Docker or Kubernetes can restart it. Set it to the tunnel's actual local address (read it from `ip a show ppp0` on a working connection): a well-formed address that no interface carries stops a healthy tunnel, one that another interface carries is never seen as gone, and a malformed value turns monitoring off (see below) | `192.168.42.1` | no monitoring; an empty or whitespace-only value counts as unset |
 
-A non-blank `VPN_LOCAL_GATEWAY` that is not a dotted IPv4 address (four octets, 0-255, no leading zeros) does not stop the container: the monitor prints one line to stderr, starting `monitor-vpn.sh: VPN_LOCAL_GATEWAY is not a dotted IPv4 address (four octets, 0-255)`, and exits, and the container keeps running with no monitoring. The monitor is started about 40 seconds after the IPsec connection is up, and only if the L2TP connection request could be written, so the line appears then, not at startup. An empty or whitespace-only value prints nothing.
+A non-blank `VPN_LOCAL_GATEWAY` that is not a dotted IPv4 address (four octets, 0-255, no leading zeros) does not stop the container: the monitor prints one line to stderr, starting `monitor-vpn.sh: VPN_LOCAL_GATEWAY is not a dotted IPv4 address (four octets, 0-255)`, and exits, and the container keeps running with no monitoring. The monitor is started about 40 seconds after the IPsec connection is up, and only if the L2TP connection request could be written, so the line appears then, not at startup. An empty or whitespace-only value prints nothing. When the monitor stops the container, it first prints one line to stderr, starting `monitor-vpn.sh: stopping xl2tpd`, that says whether the address was on no interface or `ifconfig` failed.
 
 Setup environment variables for your credentials and config:
 
@@ -54,7 +54,8 @@ Build the image from the repository root:
 All four are required. No value may contain a line break. `VPN_PSK` may not
 contain both `"` and `'`. Username, password and PSK are at most 255 bytes.
 `VPN_SERVER_IPV4` takes an IPv4 address or a hostname (letters, digits, `.`
-and `-`) of at most 99 bytes. The container exits at startup if a value breaks
+and `-`) of at most 99 bytes. No dot-separated part may be empty or start or
+end with `-`; one trailing `.` is allowed. The container exits at startup if a value breaks
 one of these rules, naming the variable but never printing its value.
 
 Now run it (you can daemonize of course after debugging):
@@ -135,7 +136,7 @@ docker pull ubergarm/l2tp-ipsec-vpn-client:strongswan
 ```
 
 ## Development
-Run `./check.sh` from the repository root before sending a change. It runs ShellCheck over every script, checks the Dockerfile and config templates, and runs every test suite (`test-startup.sh` and each `tests/*.test.sh`). It needs `sh` and [ShellCheck](https://www.shellcheck.net/) on `PATH`, and fails if ShellCheck is missing. No network, Docker or root needed.
+Run `./check.sh` from the repository root before sending a change. It runs ShellCheck over every script, checks the Dockerfile and config templates, checks that the IPv4 check copied into `healthcheck.sh` still matches `monitor-vpn.sh`, and runs every test suite (`test-startup.sh` and each `tests/*.test.sh`). It needs `sh` and [ShellCheck](https://www.shellcheck.net/) on `PATH`, and fails if ShellCheck is missing. When `busybox` is on `PATH`, it also runs `test-startup.sh` under `busybox ash`, the shell family the Alpine image ships. Busybox is optional: without it the gate still runs every suite under `sh` and prints a line saying the busybox pass was not run. No network, Docker or root needed.
 
 ## Releasing
 Push a `vX.Y.Z` tag on an up-to-date `master` to publish `wolasss/l2tp-ipsec-vpn-client` as `X.Y.Z` and `latest`:

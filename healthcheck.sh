@@ -10,8 +10,9 @@ listing=$(ifconfig 2>/dev/null) || {
 
 # Four dot-separated decimal octets, 0-255, no leading zeros. Same rule as
 # monitor-vpn.sh's valid_ipv4, copied because that script runs its kill loop
-# when executed. Without it a value such as UP or Mask would match interface
-# metadata, and grep -F would read a newline in the value as alternatives.
+# when executed; check.sh fails when the two copies differ. Without it a
+# value such as UP or Mask would match interface metadata, and grep -F would
+# read a newline in the value as alternatives.
 valid_ipv4() {
     case "$1" in
         *[!0-9.]* | .* | *. | *..*) return 1 ;;

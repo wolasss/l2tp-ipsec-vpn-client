@@ -272,7 +272,7 @@ order=$(block_events | grep -vx 'xl2tpd .*' | tr '\n' '|')
     || fail "block events: '$order'"
 [ "$(cat "$work/run/xl2tpd/l2tp-control" 2>/dev/null)" = "c myVPN" ] \
     || fail "control file holds '$(cat "$work/run/xl2tpd/l2tp-control" 2>/dev/null)'"
-grep -qxF -- "xl2tpd -p /var/run/xl2tpd.pid -c /etc/xl2tpd/xl2tpd.conf -C $work/run/xl2tpd/l2tp-control -D" "$work/events" \
+grep -qxF -- "xl2tpd -p /var/run/xl2tpd.pid -c $XL2TPD_CONF -C $work/run/xl2tpd/l2tp-control -D" "$work/events" \
     || fail "xl2tpd argv: $(grep '^xl2tpd ' "$work/events")"
 grep -q healthcheck-marker "$work/stdout" && fail "the healthcheck's line reached stdout"
 
@@ -302,15 +302,20 @@ grep -q '^monitor ' "$work/events" && fail "the monitor was started"
 expect_checks 0 0
 expect_skip_count 0
 
-# 5. VPN_CMD_ON_CONNECTED unset, then empty: nothing waits, nothing is said
-for command_case in unset empty; do
+# 5. VPN_CMD_ON_CONNECTED unset, empty, then blank (spaces, a tab and a
+# newline): nothing waits, nothing is said
+for command_case in unset empty blank; do
     reset_records
-    if [ "$command_case" = unset ]; then
-        unset VPN_CMD_ON_CONNECTED
-    else
-        VPN_CMD_ON_CONNECTED=""
-        export VPN_CMD_ON_CONNECTED
-    fi
+    case "$command_case" in
+        unset) unset VPN_CMD_ON_CONNECTED ;;
+        empty) VPN_CMD_ON_CONNECTED="" ;;
+        blank)
+            # The x keeps $( ) from stripping the newline.
+            VPN_CMD_ON_CONNECTED=$(printf ' \t\n x')
+            VPN_CMD_ON_CONNECTED=${VPN_CMD_ON_CONNECTED%x}
+            ;;
+    esac
+    [ "$command_case" = unset ] || export VPN_CMD_ON_CONNECTED
     run_block "command $command_case"
     grep -qx 'monitor start' "$work/events" || fail "the monitor was not started"
     expect_checks 0 0
