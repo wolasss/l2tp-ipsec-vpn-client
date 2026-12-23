@@ -363,6 +363,38 @@ run_startup
 expect_rejected VPN_SERVER_IPV4 SYNTHsrv_14
 finish
 
+new_case "server with an empty part between two dots"
+server='SYNTHsrv16..example.com'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv16
+finish
+
+new_case "server with a part ending in a dash"
+server='SYNTHsrv17-.example.com'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv17
+finish
+
+new_case "server with a part starting with a dash"
+server='SYNTHsrv18.-example.com'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv18
+finish
+
+new_case "server ending with a dash"
+server='SYNTHsrv19.example-'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv19
+finish
+
+new_case "server with inner dashes and a trailing dot"
+server='vpn-1.my-office.example.com.'
+run_startup
+expect_ok
+expect_line ipsec.conf "    right=$server"
+expect_line xl2tpd.conf "lns = $server"
+finish
+
 # The image sets LANG=C.UTF-8; a ranged [a-z] could match an accented letter there.
 new_case "server with a non-ASCII letter under C.UTF-8"
 case_locale=C.UTF-8
