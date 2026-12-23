@@ -1,7 +1,9 @@
 #!/bin/sh
-# Drives monitor-vpn.sh through one pass at a time with stub ifconfig, pkill
-# and sleep first on PATH. The pkill stub only records its arguments; the
-# sleep stub ends the monitor after its first pass.
+# Drives monitor-vpn.sh through a set number of passes with stub ifconfig, pkill
+# and sleep first on PATH. The pkill stub only records its arguments and exits
+# with the status in pkill.status (default 0); the sleep stub records its
+# arguments and ends the monitor on call number sleep.limit (default 1), so a
+# case runs that many passes.
 # Run: sh tests/monitor-vpn.test.sh   (exits non-zero on any failure)
 set -u
 
@@ -22,11 +24,14 @@ STUB
 cat > "$work/bin/pkill" <<STUB
 #!/bin/sh
 printf '%s\n' "\$*" >> "$work/pkill.calls"
+exit "\$(cat "$work/pkill.status" 2>/dev/null || echo 0)"
 STUB
 cat > "$work/bin/sleep" <<STUB
 #!/bin/sh
-echo called >> "$work/sleep.calls"
-kill "\$PPID"
+printf '%s\n' "\$*" >> "$work/sleep.calls"
+[ "\$(wc -l < "$work/sleep.calls")" -ge "\$(cat "$work/sleep.limit" 2>/dev/null || echo 1)" ] \\
+    && kill "\$PPID"
+exit 0
 STUB
 chmod +x "$work/bin/ifconfig" "$work/bin/pkill" "$work/bin/sleep"
 PATH="$work/bin:$PATH"
@@ -34,7 +39,8 @@ export PATH
 
 reset_records() {
     rm -f "$work/ifconfig.calls" "$work/pkill.calls" "$work/sleep.calls" \
-        "$work/listing" "$work/ifconfig.status" "$work/stderr" "$work/status"
+        "$work/listing" "$work/ifconfig.status" "$work/stderr" "$work/status" \
+        "$work/pkill.status" "$work/sleep.limit"
 }
 
 # Preflight: the sh in use must run the stubs, not built-in applets, before
@@ -139,6 +145,14 @@ up "ppp0      Link encap:Point-to-Point Protocol" \
    "          inet addr:192.168.42.1  P-t-P:10.0.0.1  Mask:255.255.255.255" \
    "          UP POINTOPOINT RUNNING NOARP MULTICAST  MTU:1400  Metric:1"
 
+# 1b. net-tools layout: "inet A  netmask M  destination D", header "ppp0: flags=..."
+up "ppp0: flags=4305<UP,POINTOPOINT,RUNNING,NOARP,MULTICAST>  mtu 1400" \
+   "        inet 192.168.42.1  netmask 255.255.255.255  destination 10.0.0.1"
+up "ppp0: flags=4305<UP,POINTOPOINT,RUNNING,NOARP,MULTICAST>  mtu 1400" \
+   "        inet 10.0.0.1  netmask 255.255.255.255  destination 192.168.42.1"
+down "net-tools 192.168.42.10" "eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500" \
+   "        inet 192.168.42.10  netmask 255.255.255.0  broadcast 192.168.42.255"
+
 # 2. longer address only
 down "192.168.42.10" "          inet addr:192.168.42.10  Bcast:192.168.42.255  Mask:255.255.255.0"
 
@@ -198,7 +212,23 @@ two_line_value=$(printf '192.168.42.1\nsecond-line-text-91d2')
 malformed "two lines" "$two_line_value"
 grep -q second-line-text-91d2 "$work/stderr" && fail "stderr contains the second line"
 
-# 9. what the one stderr line says: a printable value is quoted back so the
+# 9. the loop keeps watching: one ifconfig and one 45-second sleep per pass,
+# and a pkill on every pass the gateway is missing, even when pkill finds no
+# xl2tpd to kill
+reset_records; echo 3 > "$work/sleep.limit"
+listing "          inet addr:192.168.42.1  P-t-P:10.0.0.1  Mask:255.255.255.255"
+run_monitor "loop: up for three passes" set 192.168.42.1
+[ "$(wc -l < "$work/ifconfig.calls" | tr -d ' ')" = 3 ] || fail "ifconfig called $(wc -l < "$work/ifconfig.calls" | tr -d ' ') times, want 3"
+[ "$(cat "$work/sleep.calls")" = "$(printf '45\n45\n45')" ] || fail "sleep calls '$(cat "$work/sleep.calls")', want 45 three times"
+expect_no_pkill
+
+reset_records; echo 3 > "$work/sleep.limit"; echo 1 > "$work/pkill.status"
+run_monitor "loop: down for three passes, pkill finds nothing" set 192.168.42.1
+[ "$(cat "$work/pkill.calls" 2>/dev/null)" = "$(printf 'xl2tpd\nxl2tpd\nxl2tpd')" ] \
+    || fail "pkill calls '$(cat "$work/pkill.calls" 2>/dev/null)', want xl2tpd three times"
+[ "$(wc -l < "$work/sleep.calls" | tr -d ' ')" = 3 ] || fail "sleep called $(wc -l < "$work/sleep.calls" | tr -d ' ') times, want 3"
+
+# 10. what the one stderr line says: a printable value is quoted back so the
 # operator sees the typo; a value with any control character is not echoed,
 # so a carriage return or tab cannot rewrite or hide part of the line.
 INVALID_MESSAGE="monitor-vpn.sh: VPN_LOCAL_GATEWAY is not a dotted IPv4 address (four octets, 0-255)"
