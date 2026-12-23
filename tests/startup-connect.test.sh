@@ -272,7 +272,7 @@ order=$(block_events | grep -vx 'xl2tpd .*' | tr '\n' '|')
     || fail "block events: '$order'"
 [ "$(cat "$work/run/xl2tpd/l2tp-control" 2>/dev/null)" = "c myVPN" ] \
     || fail "control file holds '$(cat "$work/run/xl2tpd/l2tp-control" 2>/dev/null)'"
-grep -qxF -- "xl2tpd -p /var/run/xl2tpd.pid -c /etc/xl2tpd/xl2tpd.conf -C $work/run/xl2tpd/l2tp-control -D" "$work/events" \
+grep -qxF -- "xl2tpd -p /var/run/xl2tpd.pid -c $XL2TPD_CONF -C $work/run/xl2tpd/l2tp-control -D" "$work/events" \
     || fail "xl2tpd argv: $(grep '^xl2tpd ' "$work/events")"
 grep -q healthcheck-marker "$work/stdout" && fail "the healthcheck's line reached stdout"
 
