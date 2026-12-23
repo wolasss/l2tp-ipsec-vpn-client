@@ -6,7 +6,7 @@ A tiny Alpine based docker image to quickly setup an L2TP over IPsec VPN client 
 
 ## Fork changes
 
-1. libreswan version 3.29 instead of buggy 3.32 (cannot establish connection to some vpns on 3.32 - known bug)
+1. libreswan 5.3 on a supported Alpine release. VPN servers that only offer `modp1024` need the older `1.0.0` image, see [Image versions](#image-versions)
 2. optional command run shortly after the connection is requested (`VPN_CMD_ON_CONNECTED`)
 3. optional connection monitoring that stops the container when the tunnel's local address is gone (`VPN_LOCAL_GATEWAY`)
 
@@ -73,6 +73,16 @@ Now run it (you can daemonize of course after debugging):
 The upstream `ubergarm/l2tp-ipsec-vpn-client` image does not include the two optional variables, so build locally or use this fork's
 [`wolasss/l2tp-ipsec-vpn-client`](https://hub.docker.com/r/wolasss/l2tp-ipsec-vpn-client) image to use them.
 
+## Image versions
+
+| Tag | Alpine | libreswan | Use it when |
+| --- | --- | --- | --- |
+| `2.x`, `latest` | 3.23 | 5.3 | your VPN server supports `modp2048` or `modp1536` |
+| `1.0.0` | 3.11 (no longer supported) | 3.29 | your VPN server only offers `modp1024` (DH group 2), which is weak and missing from Alpine's libreswan 5 |
+| `legacy` | - | - | you need the 2020 image that was `latest` before `1.0.0` |
+
+Upgrading from `1.0.0` with your own `/etc/ipsec.conf` mounted: start from this repository's [ipsec.conf](ipsec.conf). An old file fails on libreswan 5 without `ikev1-policy=accept`, or if `ike=` lists `modp1024`.
+
 ## Health
 The image has a Docker health check, so `docker ps` shows the container as
 `starting`, then `healthy` or `unhealthy`:
@@ -113,12 +123,11 @@ You can see if your IP address changes after adding appropriate routes e.g.:
     curl icanhazip.com
 
 ## Debugging
-On your VPN client localhost machine you may need to `sudo modprobe af_key`
-if you're getting this error when starting:
-```
-pluto[17]: No XFRM/NETKEY kernel interface detected
-pluto[17]: seccomp security for crypto helper not supported
-```
+The container log shows why a connection failed:
+
+- `NO_PROPOSAL_CHOSEN`: the server accepts none of the offered ciphers. It may only offer `modp1024`, see [Image versions](#image-versions).
+- `global ikev1-policy=drop does not allow IKEv1 connections` or `IKE DH algorithm 'modp1024' is not supported`: a mounted `ipsec.conf` still has settings for the old version.
+- `No XFRM/NETKEY kernel interface detected` (`1.0.0` and older): try `sudo modprobe af_key` on the host.
 
 ## Strongswan
 The previous `strongswan` based version of this docker image is still available on docker hub here:
@@ -132,8 +141,8 @@ Run `./check.sh` from the repository root before sending a change. It runs Shell
 ## Releasing
 Push a `vX.Y.Z` tag on an up-to-date `master` to publish `wolasss/l2tp-ipsec-vpn-client` as `X.Y.Z` and `latest`:
 
-    git tag v1.0.0
-    git push origin v1.0.0
+    git tag vX.Y.Z
+    git push origin vX.Y.Z
 
 One-time setup: create a Docker Hub access token with Read & Write permission and store it as the repository secret `DOCKERHUB_TOKEN`:
 

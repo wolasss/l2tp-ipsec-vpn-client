@@ -1,11 +1,11 @@
-FROM alpine:3.11
+FROM alpine:3.23
 
 ENV LANG C.UTF-8
 
 RUN set -x && \
     apk add --no-cache \
               openrc \
-              libreswan=3.29-r1 \
+              libreswan~5.3 \
               xl2tpd \
               ppp \
     && mkdir -p /var/run/xl2tpd \

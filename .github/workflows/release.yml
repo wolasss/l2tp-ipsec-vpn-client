@@ -40,7 +40,7 @@ jobs:
       - name: Smoke test
         run: |
           docker run --rm "$IMAGE:candidate" sh -ec '
-            ipsec --version | grep -F "Libreswan 3.29"
+            ipsec --version | grep -F "Libreswan 5.3"
             command -v xl2tpd
             command -v pppd
             test -x /startup.sh
