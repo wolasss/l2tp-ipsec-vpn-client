@@ -302,15 +302,20 @@ grep -q '^monitor ' "$work/events" && fail "the monitor was started"
 expect_checks 0 0
 expect_skip_count 0
 
-# 5. VPN_CMD_ON_CONNECTED unset, then empty: nothing waits, nothing is said
-for command_case in unset empty; do
+# 5. VPN_CMD_ON_CONNECTED unset, empty, then blank (spaces, a tab and a
+# newline): nothing waits, nothing is said
+for command_case in unset empty blank; do
     reset_records
-    if [ "$command_case" = unset ]; then
-        unset VPN_CMD_ON_CONNECTED
-    else
-        VPN_CMD_ON_CONNECTED=""
-        export VPN_CMD_ON_CONNECTED
-    fi
+    case "$command_case" in
+        unset) unset VPN_CMD_ON_CONNECTED ;;
+        empty) VPN_CMD_ON_CONNECTED="" ;;
+        blank)
+            # The x keeps $( ) from stripping the newline.
+            VPN_CMD_ON_CONNECTED=$(printf ' \t\n x')
+            VPN_CMD_ON_CONNECTED=${VPN_CMD_ON_CONNECTED%x}
+            ;;
+    esac
+    [ "$command_case" = unset ] || export VPN_CMD_ON_CONNECTED
     run_block "command $command_case"
     grep -qx 'monitor start' "$work/events" || fail "the monitor was not started"
     expect_checks 0 0
