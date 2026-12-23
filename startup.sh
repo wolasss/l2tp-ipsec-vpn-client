@@ -4,7 +4,8 @@
 # Values are data only: they never become part of a sed program or an
 # unquoted word, and they are never printed. Every check runs before any
 # file is written, so a rejected value leaves all four files as they were.
-# The paths are overridable so test-startup.sh can run this outside the image.
+# The paths are overridable so test-startup.sh can run this outside the image;
+# pluto and xl2tpd are started on the same files that were templated.
 IPSEC_CONF="${IPSEC_CONF:-/etc/ipsec.conf}"
 IPSEC_SECRETS="${IPSEC_SECRETS:-/etc/ipsec.secrets}"
 XL2TPD_CONF="${XL2TPD_CONF:-/etc/xl2tpd/xl2tpd.conf}"
@@ -76,9 +77,11 @@ template_configs() {
 
     # An IPv4 address or a hostname; libreswan's right= and xl2tpd's lns
     # take either. Letters are listed, not ranged, so the locale cannot
-    # widen the set.
+    # widen the set. A dot-separated part may not be empty or start or end
+    # with a dash (a typo such as "vpn..example.com" otherwise only fails
+    # later, inside pluto); one trailing dot, as in an FQDN, is allowed.
     case "$VPN_SERVER_IPV4" in
-        *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-]*|[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
+        *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-]*|[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*|*..*|*.-*|*-.*|*-)
             reject VPN_SERVER_IPV4 "must be an IPv4 address or hostname"; return 1 ;;
     esac
 
@@ -124,13 +127,13 @@ template_configs || exit 1
 ipsec initnss
 sleep 1
 rm -f -- "$PLUTO_LOCK_FILE"
-ipsec pluto --stderrlog --config /etc/ipsec.conf
+ipsec pluto --stderrlog --config "$IPSEC_CONF"
 sleep 5
 ipsec auto --up L2TP-PSK
 
 if ! (ipsec status | grep 'ISAKMP SA established' && ipsec status | grep 'IPsec SA established')
     then
-        echo "IPSEC connection couldn't be established. "
+        echo "startup.sh: the IPsec connection could not be established" >&2
         exit 1
 fi
 
@@ -169,4 +172,4 @@ TUNNEL_CHECK_LIMIT=60
 ) &
 
 # startup xl2tpd ppp daemon then send it a connect command
-exec "$XL2TPD_BIN" -p /var/run/xl2tpd.pid -c /etc/xl2tpd/xl2tpd.conf -C "$XL2TPD_CONTROL" -D
+exec "$XL2TPD_BIN" -p /var/run/xl2tpd.pid -c "$XL2TPD_CONF" -C "$XL2TPD_CONTROL" -D

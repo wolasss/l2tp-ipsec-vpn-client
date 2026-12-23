@@ -198,12 +198,39 @@ expect_line options.l2tpd.client 'name "SYNTHuser4\\"'
 expect_line options.l2tpd.client 'password "SYNTHpw4\\\\"'
 finish
 
+# printf, echo and awk -v would each change these: a leading dash read as an
+# option, %s or %d read as a format, \n or \t text read as an escape.
+new_case "credentials that look like options, formats or escapes"
+psk='-n %s%d SYNTHpsk17 \n'
+username='-e'
+password='%s\tSYNTHpw17\n%%'
+run_startup
+expect_ok
+expect_secrets ': PSK "-n %s%d SYNTHpsk17 \n"'
+expect_line options.l2tpd.client 'name "-e"'
+expect_line options.l2tpd.client 'password "%s\\tSYNTHpw17\\n%%"'
+finish
+
 new_case "hostname server"
 server='vpn-1.example.com'
 run_startup
 expect_ok
 expect_line ipsec.conf '    right=vpn-1.example.com'
 expect_line xl2tpd.conf 'lns = vpn-1.example.com'
+finish
+
+# A mounted ipsec.conf may hold more than one conn. Every right= line is
+# rewritten, and each keeps its own indentation, a tab included.
+new_case "ipsec.conf with a second, tab-indented right= line"
+printf 'conn second\n\tright=xxx.xxx.xxx.xxx\n' >> "$case_dir/etc/ipsec.conf"
+server='vpn-17.example.com'
+run_startup
+expect_ok
+expect_line ipsec.conf '    right=vpn-17.example.com'
+tab=$(printf '\t')
+expect_line ipsec.conf "${tab}right=vpn-17.example.com"
+[ "$(grep -c 'right=' "$case_dir/etc/ipsec.conf")" -eq 2 ] || problem "ipsec.conf: expected two right= lines"
+! grep -Fq 'xxx.xxx.xxx.xxx' "$case_dir/etc/ipsec.conf" || problem "ipsec.conf: a right= line was left untemplated"
 finish
 
 # docker restart keeps the container's files, so the second start templates
@@ -363,6 +390,38 @@ run_startup
 expect_rejected VPN_SERVER_IPV4 SYNTHsrv_14
 finish
 
+new_case "server with an empty part between two dots"
+server='SYNTHsrv16..example.com'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv16
+finish
+
+new_case "server with a part ending in a dash"
+server='SYNTHsrv17-.example.com'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv17
+finish
+
+new_case "server with a part starting with a dash"
+server='SYNTHsrv18.-example.com'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv18
+finish
+
+new_case "server ending with a dash"
+server='SYNTHsrv19.example-'
+run_startup
+expect_rejected VPN_SERVER_IPV4 SYNTHsrv19
+finish
+
+new_case "server with inner dashes and a trailing dot"
+server='vpn-1.my-office.example.com.'
+run_startup
+expect_ok
+expect_line ipsec.conf "    right=$server"
+expect_line xl2tpd.conf "lns = $server"
+finish
+
 # The image sets LANG=C.UTF-8; a ranged [a-z] could match an accented letter there.
 new_case "server with a non-ASCII letter under C.UTF-8"
 case_locale=C.UTF-8
@@ -491,6 +550,72 @@ for template_file in ipsec.conf xl2tpd.conf options.l2tpd.client; do
         finish
     done
 done
+
+# With no temporary directory to stage in, the run fails before writing
+# anything, says why, and prints no value.
+new_case "TMPDIR that does not exist"
+rmdir "$case_dir/tmp"
+psk='SYNTHpsk17'
+password='SYNTHpw17'
+run_startup
+mkdir "$case_dir/tmp"
+[ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+    cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+done
+grep -Fxq "startup.sh: cannot create a temporary directory" "$case_dir/stderr" \
+    || problem "stderr does not say the temporary directory could not be created"
+if grep -Fq -e SYNTHpsk17 -e SYNTHpw17 "$case_dir/stderr" "$case_dir/stdout"; then
+    problem "output contains the value"
+fi
+finish
+
+# docker stop sends TERM. Killed while templating, startup.sh removes its
+# temporary directory, exits 1, and leaves all four files as they were. A stub
+# awk, first on PATH, sends the TERM from inside the first replace_line.
+new_case "TERM while templating"
+mkdir "$case_dir/bin"
+cat > "$case_dir/bin/awk" <<STUB
+#!/bin/sh
+: > '$case_dir/awk-ran'
+kill -TERM "\$PPID"
+exit 1
+STUB
+chmod +x "$case_dir/bin/awk"
+saved_path=$PATH
+PATH="$case_dir/bin:$PATH"
+run_startup
+PATH=$saved_path
+# A busybox built with preferred applets runs its own awk, never the stub:
+# nothing was signalled, so the case is skipped there rather than failed.
+if [ -e "$case_dir/awk-ran" ]; then
+    [ "$status" -eq 1 ] || problem "exit $status, expected 1"
+    for file in ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client; do
+        cmp -s "$case_dir/before/$file" "$case_dir/etc/$file" || problem "$file changed"
+    done
+    finish
+else
+    echo "skip $case_name (the shell under test runs a built-in awk, not the stub)"
+fi
+
+# A target the container cannot write, such as a read-only mount, fails the
+# start instead of letting ipsec run on the old file. Root ignores the mode,
+# so the case only means something for another user.
+if [ "$(id -u)" -eq 0 ]; then
+    echo "skip ipsec.secrets not writable (running as root)"
+else
+    new_case "ipsec.secrets not writable"
+    chmod 444 "$case_dir/etc/ipsec.secrets"
+    psk='SYNTHpsk14'
+    run_startup
+    [ "$status" -ne 0 ] || problem "exit 0, expected a failure"
+    cmp -s "$case_dir/before/ipsec.secrets" "$case_dir/etc/ipsec.secrets" || problem "ipsec.secrets changed"
+    [ -s "$case_dir/stderr" ] || problem "nothing on stderr"
+    if grep -Fq SYNTHpsk14 "$case_dir/stderr" "$case_dir/stdout"; then
+        problem "output contains the value"
+    fi
+    finish
+fi
 
 echo "test-startup.sh ($test_shell): $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

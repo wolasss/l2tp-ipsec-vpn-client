@@ -1,7 +1,7 @@
 #!/bin/sh
 # Drives check.sh over a throwaway copy of the files the image ships, one
 # broken input per case, and checks that the gate fails with the line that
-# names what broke. The copy's only test suite is a stub, so the gate never
+# names what broke. The copy's test suites are stubs, so the gate never
 # runs this suite again, and a stub shellcheck first on PATH keeps each run
 # fast; whether ShellCheck itself passes is the real gate's job.
 # Run: sh tests/check.test.sh   (exits non-zero on any failure)
@@ -28,7 +28,8 @@ export PATH
 
 shipped="check.sh Dockerfile startup.sh monitor-vpn.sh healthcheck.sh ipsec.conf ipsec.secrets xl2tpd.conf options.l2tpd.client"
 
-# A fresh copy of the shipped files plus one stub suite that records its run.
+# A fresh copy of the shipped files plus one stub suite that records its run,
+# and a stub test-startup.sh, which check.sh also runs under busybox ash.
 reset_fixture() {
     rm -rf "${work:?}/repo" "${work:?}/shellcheck.calls" "${work:?}/shellcheck.fail" \
         "${work:?}/suite.calls" "${work:?}/stdout" "${work:?}/stderr"
@@ -37,6 +38,7 @@ reset_fixture() {
         cp "$repo/$file" "$work/repo/$file" || exit 1
     done
     printf '#!/bin/sh\necho pass >> "%s"\nexit 0\n' "$work/suite.calls" > "$work/repo/tests/pass.test.sh"
+    printf '#!/bin/sh\nexit 0\n' > "$work/repo/test-startup.sh"
 }
 
 # edit <file> <sed program>: rewrite one fixture file in place.
