@@ -62,7 +62,9 @@ EOF
     copy_count=$((copy_count + 1))
 done < Dockerfile
 [ "$copy_count" -gt 0 ] || fail "Dockerfile: no COPY lines found"
-for required in startup.sh monitor-vpn.sh; do
+# The image runs these: CMD starts startup.sh, which starts monitor-vpn.sh,
+# and HEALTHCHECK runs healthcheck.sh. A missing one only shows up at runtime.
+for required in startup.sh monitor-vpn.sh healthcheck.sh; do
     case "$copied" in
         *" $required "*) ;;
         *) fail "Dockerfile: $required is not copied into the image" ;;
@@ -99,8 +101,8 @@ health_copy=$(extract_function valid_ipv4 healthcheck.sh)
     || fail "valid_ipv4() differs between monitor-vpn.sh and healthcheck.sh; change both together"
 
 echo "== tests"
-# Every suite uses stub binaries and throwaway directories: no root, network or
-# Docker. Each runs even when another failed, so one run shows them all.
+# Every suite uses throwaway directories, and stub binaries where it needs them:
+# no root, network or Docker. Each runs even when another failed, so one run shows them all.
 # tests/*.test.sh is globbed so a new suite runs from its first commit instead
 # of waiting on a hand-kept list (tests/startup-restart.test.sh once did).
 found=0
@@ -110,6 +112,16 @@ for suite in ./test-startup.sh ./tests/*.test.sh; do
     sh "$suite" || flag "$suite failed (see above)"
 done
 [ "$found" -eq 1 ] || flag "no test suites found"
+# The image runs startup.sh under Alpine's busybox ash with busybox sed/grep/awk,
+# so its templating is checked with that shell family too. Only test-startup.sh:
+# busybox ash prefers its own applets over the PATH stubs tests/*.test.sh rely
+# on. The host's busybox is not Alpine 3.11's, so this narrows the gap only.
+if command -v busybox >/dev/null 2>&1; then
+    TEST_SHELL="busybox ash" sh ./test-startup.sh \
+        || flag "./test-startup.sh failed under busybox ash (see above)"
+else
+    echo "NOTE: busybox is not on PATH - test-startup.sh was not run under busybox ash (the image's shell)"
+fi
 [ "$failed" -eq 0 ] || exit 1
 
 echo "check.sh: OK"
