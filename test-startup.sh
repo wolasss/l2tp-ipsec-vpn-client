@@ -198,6 +198,19 @@ expect_line options.l2tpd.client 'name "SYNTHuser4\\"'
 expect_line options.l2tpd.client 'password "SYNTHpw4\\\\"'
 finish
 
+# printf, echo and awk -v would each change these: a leading dash read as an
+# option, %s or %d read as a format, \n or \t text read as an escape.
+new_case "credentials that look like options, formats or escapes"
+psk='-n %s%d SYNTHpsk17 \n'
+username='-e'
+password='%s\tSYNTHpw17\n%%'
+run_startup
+expect_ok
+expect_secrets ': PSK "-n %s%d SYNTHpsk17 \n"'
+expect_line options.l2tpd.client 'name "-e"'
+expect_line options.l2tpd.client 'password "%s\\tSYNTHpw17\\n%%"'
+finish
+
 new_case "hostname server"
 server='vpn-1.example.com'
 run_startup
