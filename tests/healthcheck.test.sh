@@ -193,6 +193,20 @@ nogateway "ppp0 with only net-tools inet6" unset 1 "$UNHEALTHY_PPP" \
     "$PPP0_NETTOOLS_1" "        inet6 fe80::1  prefixlen 64  scopeid 0x20<link>"
 nogateway "empty listing" unset 1 "$UNHEALTHY_PPP"
 
+# 7b. the address must sit under an interface whose name starts with ppp
+nogateway "ppp0 without inet, then ppp1 with one" unset 0 "$HEALTHY_PPP" \
+    "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_3" "" \
+    "ppp1      Link encap:Point-to-Point Protocol" \
+    "          inet addr:192.168.43.1  P-t-P:192.0.2.2  Mask:255.255.255.255"
+nogateway "ppp only inside the name" unset 1 "$UNHEALTHY_PPP" \
+    "tun-ppp0  Link encap:UNSPEC" "          inet addr:10.8.0.2  Mask:255.255.255.0"
+nogateway "eth0 address, then ppp0 without inet" unset 1 "$UNHEALTHY_PPP" \
+    "$ETH0_1" "$ETH0_2" "" "$PPP0_BUSYBOX_1" "$PPP0_BUSYBOX_3"
+nogateway "net-tools ppp0 without inet, then eth0" unset 1 "$UNHEALTHY_PPP" \
+    "$PPP0_NETTOOLS_1" "" \
+    "eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500" \
+    "        inet 192.0.2.50  netmask 255.255.255.0  broadcast 192.0.2.255"
+
 # 8. empty and blank gateway behave as unset
 tab_only=$(printf '\t')
 for value in '' '   ' "$tab_only"; do
