@@ -219,6 +219,20 @@ expect_line ipsec.conf '    right=vpn-1.example.com'
 expect_line xl2tpd.conf 'lns = vpn-1.example.com'
 finish
 
+# A mounted ipsec.conf may hold more than one conn. Every right= line is
+# rewritten, and each keeps its own indentation, a tab included.
+new_case "ipsec.conf with a second, tab-indented right= line"
+printf 'conn second\n\tright=xxx.xxx.xxx.xxx\n' >> "$case_dir/etc/ipsec.conf"
+server='vpn-17.example.com'
+run_startup
+expect_ok
+expect_line ipsec.conf '    right=vpn-17.example.com'
+tab=$(printf '\t')
+expect_line ipsec.conf "${tab}right=vpn-17.example.com"
+[ "$(grep -c 'right=' "$case_dir/etc/ipsec.conf")" -eq 2 ] || problem "ipsec.conf: expected two right= lines"
+! grep -Fq 'xxx.xxx.xxx.xxx' "$case_dir/etc/ipsec.conf" || problem "ipsec.conf: a right= line was left untemplated"
+finish
+
 # docker restart keeps the container's files, so the second start templates
 # files the first one already rewrote.
 new_case "second start over already templated files"
